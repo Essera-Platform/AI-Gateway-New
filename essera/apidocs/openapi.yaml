@@ -4,8 +4,9 @@ info:
   version: "1.0"
   summary: One API for the AI models of your Essera account.
   description: |
-    The Essera AI Gateway serves the AI models of your Essera account through one API. Every model runs on
-    **Amazon Bedrock in the US East (N. Virginia) region, us-east-1**: your requests and their answers are processed there.
+    The Essera AI Gateway serves the AI models of your Essera account through one API. Every model runs in the
+    **United States**: on Amazon Bedrock in the US East (N. Virginia) region, us-east-1, or with OpenAI and Anthropic
+    directly, each kept to its US infrastructure. Your requests and their answers are processed there.
 
     The API follows the OpenAI and Anthropic request formats, so their SDKs and the tools built on them work with
     the Gateway. They are only clients of the Gateway: they send every request to the address below, never to

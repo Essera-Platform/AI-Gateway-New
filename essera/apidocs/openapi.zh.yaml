@@ -5,8 +5,9 @@
 - en: "One API for the AI models of your Essera account."
   zh: "用一个 API 调用您 Essera 账户中的 AI 模型。"
 - en: |
-    The Essera AI Gateway serves the AI models of your Essera account through one API. Every model runs on
-    **Amazon Bedrock in the US East (N. Virginia) region, us-east-1**: your requests and their answers are processed there.
+    The Essera AI Gateway serves the AI models of your Essera account through one API. Every model runs in the
+    **United States**: on Amazon Bedrock in the US East (N. Virginia) region, us-east-1, or with OpenAI and Anthropic
+    directly, each kept to its US infrastructure. Your requests and their answers are processed there.
 
     The API follows the OpenAI and Anthropic request formats, so their SDKs and the tools built on them work with
     the Gateway. They are only clients of the Gateway: they send every request to the address below, never to
@@ -191,7 +192,8 @@
     need the same three values: base URL `https://ai-gateway.example.com/v1`, your API key, and the model id.
   zh: |
     Essera AI 网关通过一个 API 提供您 Essera 账户中的 AI 模型。所有模型都运行在
-    **Amazon Bedrock 美国东部（弗吉尼亚北部）区域 us-east-1**：您的请求及其回答都在该区域处理。
+    **美国**：在 Amazon Bedrock 美国东部（弗吉尼亚北部）区域 us-east-1 上运行，或直接由 OpenAI 和 Anthropic
+    提供，且均限定在其美国基础设施内。您的请求及其回答都在美国处理。
 
     该 API 遵循 OpenAI 和 Anthropic 的请求格式，因此它们的 SDK 以及基于这些 SDK 构建的工具都可以与网关配合使用。
     这些 SDK 只是网关的客户端：它们把每个请求都发送到下方的地址，绝不会发往 OpenAI 或 Anthropic，
