@@ -479,3 +479,13 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | --- | --- |
 | `essera/configsync/channels.go`, `configsync_test.go` | `inference_geo: "us"` for Anthropic in a US region |
 | `essera/apidocs/openapi.yaml`, `openapi.zh.yaml` | Where models run |
+
+## Claude's cache in OpenAI-format answers; GPT-6.2's parameters (2026-12)
+
+- **Claude answered in OpenAI's format:** the usage new-api rebuilds from Claude's carries the uncached input in the prompt tokens and the whole prompt, cache included, in `input_tokens`. `metering.FromUsage` took the larger of the two, so a cached Claude request through `/v1/chat/completions` reported its cache twice, as input and as cache reads or writes. Under Anthropic's semantic the prompt tokens are now the input whenever they are there.
+- **GPT-6.2 Astra and Sol:** OpenAI rejects `max_tokens` for them and takes no sampling parameters; new-api's table of OpenAI chat capabilities did not know them, so a request with `max_tokens` failed with 400. They now take `max_completion_tokens`, the developer role and no `temperature`, `top_p` or logprobs, as GPT-6 Astra and GPT-6.1 Sol do.
+
+| File | Change |
+| --- | --- |
+| `essera/metering/metering.go`, `metering_test.go` | The uncached input of Claude's usage in OpenAI's format |
+| `relaykit/dto/openai_request.go`, `openai_request_zero_value_test.go` | GPT-6.2 Astra and Sol |
