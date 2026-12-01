@@ -501,3 +501,13 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | `essera/bridge/api.go`, `tests.go`, `bridge_test.go`, `controller/essera.go` | The provider's model list |
 | `essera/modelparams/modelparams.go`, `modelparams_test.go`, `controller/essera_pages_test.go` | OpenAI's and Anthropic's models |
 | `relaykit/dto/openai_request.go`, `openai_request_zero_value_test.go`, `controller/channel_test_request_test.go` | GPT-6 Sol and Luna; o3's top_p |
+
+## The Model Square without the console sidebar (2026-12)
+
+- **Layout:** the Model Square keeps the public top navigation for everyone, signed in or not; a signed-in person no longer sees it inside the console shell with its sidebar.
+- **Subtitle:** "AI models on this Gateway. Prices in USD per 1M tokens." replaces "AWS Bedrock models on this Gateway", now that OpenAI and Anthropic are served too.
+
+| File | Change |
+| --- | --- |
+| `web/src/features/pricing/index.tsx`, `__tests__/layout.test.tsx` | The public layout for everyone; the subtitle |
+| `web/src/i18n/locales/en.json`, `zh.json` | The subtitle |

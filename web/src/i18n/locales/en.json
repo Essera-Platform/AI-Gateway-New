@@ -7920,7 +7920,7 @@
     "Long context prices apply to every token of a request whose prompt is longer than the model’s long-context size.": "Long context prices apply to every token of a request whose prompt is longer than the model’s long-context size.",
     "Access is managed by your organisation's administrator in the Essera Operations Console.": "Access is managed by your organisation's administrator in the Essera Operations Console.",
     "Ask the model to read figures and explain the trends.": "Ask the model to read figures and explain the trends.",
-    "AWS Bedrock models on this Gateway. Prices in USD per 1M tokens.": "AWS Bedrock models on this Gateway. Prices in USD per 1M tokens.",
+    "AI models on this Gateway. Prices in USD per 1M tokens.": "AI models on this Gateway. Prices in USD per 1M tokens.",
     "Change email": "Change email",
     "Check your email": "Check your email",
     "Code expires in": "Code expires in",
