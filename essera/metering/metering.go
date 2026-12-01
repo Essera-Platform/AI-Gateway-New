@@ -55,9 +55,13 @@ func FromUsage(usage *dto.Usage) Units {
 		}
 	}
 	oneHour = min(oneHour, written)
-	input := max(positive(usage.PromptTokens), positive(usage.InputTokens))
-	if usage.UsageSemantic != dto.BillingUsageSemanticAnthropic {
-		input = max(input-read-written, 0)
+	prompt := max(positive(usage.PromptTokens), positive(usage.InputTokens))
+	input := max(prompt-read-written, 0)
+	// Anthropic's prompt tokens exclude the cache. The usage new-api rebuilds from Claude's for an
+	// OpenAI-format answer still carries the whole prompt, cache included, in InputTokens, so only
+	// PromptTokens is read as the uncached input when it is there.
+	if usage.UsageSemantic == dto.BillingUsageSemanticAnthropic && usage.PromptTokens > 0 {
+		input = positive(usage.PromptTokens)
 	}
 	return Units{
 		Input:        input,

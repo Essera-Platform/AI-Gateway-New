@@ -59,6 +59,18 @@ func TestSettledReportsTheCacheApartFromInput(t *testing.T) {
 			want: &Units{Input: 100, CacheRead: 600, CacheWrite: 200, CacheWrite1h: 300, Output: 20},
 		},
 		{
+			name:     "Claude answered in OpenAI's format carries its whole prompt in InputTokens",
+			managed:  "true",
+			semantic: "anthropic",
+			usage: &dto.Usage{
+				PromptTokens:        16,
+				InputTokens:         16831,
+				CompletionTokens:    4,
+				PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 16815},
+			},
+			want: &Units{Input: 16, CacheRead: 16815, Output: 4},
+		},
+		{
 			name:     "units the AWS adapter recorded stand",
 			managed:  "true",
 			semantic: "openai",
