@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -174,4 +175,37 @@ func TestAProbeIsRunOnlyForTheConsole(t *testing.T) {
 
 	code, _ = ask(`{"provider":"bedrock","model":"nova-reel","modality":"video"}`)
 	assert.Equal(t, http.StatusBadRequest, code)
+}
+
+func TestProviderModelsListWhatTheProviderOffersOurKey(t *testing.T) {
+	recordstest.UseDatabase(t, &model.Channel{})
+	tag := "essera/anthropic"
+	require.NoError(t, model.DB.Create(&model.Channel{Name: "Anthropic", Key: "k", Tag: &tag}).Error)
+	ListChannelModels = func(channel *model.Channel) ([]string, error) {
+		require.Equal(t, "Anthropic", channel.Name)
+		return []string{"claude-opus-5-5", "claude-sonnet-5-5"}, nil
+	}
+	t.Cleanup(func() { ListChannelModels = nil })
+	ask := func(key string) (int, map[string]any) {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Params = gin.Params{{Key: "key", Value: key}}
+		c.Request = httptest.NewRequest(http.MethodGet, "/providers/"+key+"/models", nil)
+		providerModels(c)
+		var answer map[string]any
+		_ = json.Unmarshal(recorder.Body.Bytes(), &answer)
+		return recorder.Code, answer
+	}
+
+	code, answer := ask("anthropic")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, []any{"claude-opus-5-5", "claude-sonnet-5-5"}, answer["models"])
+
+	code, _ = ask("openai")
+	assert.Equal(t, http.StatusNotFound, code, "no channel for a provider the Gateway does not have")
+
+	ListChannelModels = func(*model.Channel) ([]string, error) { return nil, errors.New("401 from the provider") }
+	code, answer = ask("anthropic")
+	assert.Equal(t, http.StatusBadGateway, code)
+	assert.NotContains(t, answer["message"], "401", "the provider's own error stays in the Gateway's log")
 }

@@ -217,7 +217,7 @@ func TestGeneralOpenAIRequestGetSystemRoleName(t *testing.T) {
 }
 
 func TestGPT62TakesMaxCompletionTokensAndNoSampling(t *testing.T) {
-	for _, model := range []string{"gpt-6.2-sol", "gpt-6.2-astra"} {
+	for _, model := range []string{"gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-sol", "gpt-6-luna", "o3"} { // no explicit none effort
 		capabilities := GetOpenAIChatCapabilities(model, "")
 		assert.True(t, capabilities.UseMaxCompletionTokens, model)
 		assert.False(t, capabilities.SupportsTemperature, model)
