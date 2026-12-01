@@ -65,10 +65,16 @@ type Telemetry struct {
 	RecentErrors []RecentError     `json:"recent_errors"`
 }
 
-// aggregate adds up request rows: requests, successes, retries, timeouts, latency.
+// customerStatuses are a provider's refusals of a request as malformed: the customer's own
+// doing, which counts neither as a success nor as a failure of the provider, as the Console's
+// model metrics count them (model_metrics.aggregation.CUSTOMER_STATUSES).
+var customerStatuses = map[int]bool{400: true, 413: true, 422: true}
+
+// aggregate adds up request rows: requests, successes, the customer's own refusals, retries,
+// timeouts, latency.
 type aggregate struct {
-	requests, succeeded, retries, timeouts, latencySum int64
-	histogram                                          []int64
+	requests, succeeded, excluded, retries, timeouts, latencySum int64
+	histogram                                                    []int64
 }
 
 func (a *aggregate) add(row records.RequestStat) {
@@ -77,6 +83,9 @@ func (a *aggregate) add(row records.RequestStat) {
 	a.latencySum += row.LatencySum
 	if row.Outcome == "succeeded" {
 		a.succeeded += row.Requests
+	}
+	if row.Outcome == "failed" && customerStatuses[row.HTTPStatus] {
+		a.excluded += row.Requests
 	}
 	if row.Outcome == "timeout" {
 		a.timeouts += row.Requests
@@ -91,11 +100,14 @@ func (a *aggregate) add(row records.RequestStat) {
 	}
 }
 
+// availability is successes over successes plus failures; a request the customer made
+// malformed is neither.
 func (a *aggregate) availability() *float64 {
-	if a.requests == 0 {
+	counted := a.requests - a.excluded
+	if counted == 0 {
 		return nil
 	}
-	percent := float64(a.succeeded) * 100 / float64(a.requests)
+	percent := float64(a.succeeded) * 100 / float64(counted)
 	return &percent
 }
 
@@ -147,7 +159,7 @@ func window(rows []records.RequestStat) Window {
 		models[row.Provider][row.Model].add(row)
 	}
 	result.Requests, result.Succeeded = total.requests, total.succeeded
-	result.Failed = total.requests - total.succeeded
+	result.Failed = total.requests - total.succeeded - total.excluded
 	result.Latency = total.latency()
 	for key, provider := range providers {
 		entry := ProviderTelemetry{Key: key, Requests: provider.requests, Succeeded: provider.succeeded,

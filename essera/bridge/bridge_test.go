@@ -59,6 +59,27 @@ func TestTelemetryAggregatesWhatEveryNodeRecorded(t *testing.T) {
 	assert.Equal(t, "upstream timeout", telemetry.RecentErrors[0].Message)
 }
 
+func TestARequestTheCustomerMadeMalformedIsNoFailureOfTheProvider(t *testing.T) {
+	recordstest.UseDatabase(t)
+	now := time.Now()
+	for range 3 {
+		stats.Request(now, "openai", "gpt-6-sol", "succeeded", 200, time.Second, 0)
+	}
+	stats.Request(now, "openai", "gpt-6-sol", "failed", 400, 100*time.Millisecond, 0)
+	stats.Request(now, "openai", "gpt-6-sol", "failed", 422, 100*time.Millisecond, 0)
+	stats.Request(now, "openai", "gpt-6-sol", "failed", 502, time.Second, 0)
+	require.NoError(t, stats.Flush())
+
+	telemetry, err := CurrentTelemetry(now)
+
+	require.NoError(t, err)
+	hour := telemetry.Windows["1h"]
+	assert.Equal(t, int64(6), hour.Requests, "every request is still counted")
+	assert.Equal(t, int64(1), hour.Failed, "only the provider's 502")
+	require.Len(t, hour.Providers, 1)
+	assert.InDelta(t, 75.0, *hour.Providers[0].AvailabilityPercent, 0.1, "3 of the 4 requests the provider could have served")
+}
+
 func TestStatus(t *testing.T) {
 	view := snapshottest.View()
 	ok := []configsync.ProviderState{{Key: "openai", Status: configsync.ProviderOK}, {Key: "old", Status: configsync.ProviderDisabled}}
