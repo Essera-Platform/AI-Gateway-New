@@ -511,3 +511,11 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | --- | --- |
 | `web/src/features/pricing/index.tsx`, `__tests__/layout.test.tsx` | The public layout for everyone; the subtitle |
 | `web/src/i18n/locales/en.json`, `zh.json` | The subtitle |
+
+## A customer's malformed request is no failure of the provider (2026-12)
+
+- **Telemetry:** a request the provider refused as malformed (400, 413, 422) is the customer's own doing: it counts neither as a success nor as a failure in a provider's or model's availability, nor in a window's failed requests, as the Console's model metrics count it. A customer sending a parameter a model does not take could otherwise make the Console raise "OpenAI is down". 401, 403, 429, 5xx and timeouts still count as failures.
+
+| File | Change |
+| --- | --- |
+| `essera/bridge/telemetry.go`, `bridge_test.go` | Availability and failed requests without the customer's malformed requests |
