@@ -4,6 +4,7 @@
 package metering
 
 import (
+	"github.com/QuantumNous/new-api/essera/settings"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/gin-gonic/gin"
 )
@@ -33,7 +34,8 @@ type Units struct {
 // FromUsage reads a settled usage. Under Anthropic's semantic the prompt tokens exclude the cache
 // reads and writes; under OpenAI's they include them. Responses usage carries its cache counts in
 // the input details. A cache write without a TTL breakdown was written with the default 5-minute
-// TTL.
+// TTL. OpenAI's writes kept 12 hours count as the long-lived writes (CacheWrite1h), its 30-minute
+// ones as the short-lived (CacheWrite), each priced apart.
 func FromUsage(usage *dto.Usage) Units {
 	if usage == nil {
 		return Units{}
@@ -48,7 +50,11 @@ func FromUsage(usage *dto.Usage) Units {
 	for _, detail := range details {
 		read = max(read, positive(detail.CachedTokens))
 		written = max(written, positive(detail.CacheCreationTokensTotal()))
+		if detail.CacheWriteTokensDetails != nil {
+			oneHour = max(oneHour, positive(detail.CacheWriteTokensDetails.TTL12hTokens))
+		}
 	}
+	oneHour = min(oneHour, written)
 	input := max(positive(usage.PromptTokens), positive(usage.InputTokens))
 	if usage.UsageSemantic != dto.BillingUsageSemanticAnthropic {
 		input = max(input-read-written, 0)
@@ -60,6 +66,22 @@ func FromUsage(usage *dto.Usage) Units {
 		CacheWrite1h: oneHour,
 		Output:       max(positive(usage.CompletionTokens), positive(usage.OutputTokens)),
 	}
+}
+
+// Settled records the units of a request whose adapter measured none itself (OpenAI, Anthropic
+// and every adapter other than AWS) from the usage the provider settled, so its cache reads and
+// writes reach the Console apart from its input. Units the AWS adapter recorded stand. semantic
+// is "anthropic" when the prompt tokens exclude the cache, as Anthropic counts them.
+func Settled(c *gin.Context, usage *dto.Usage, semantic string) {
+	if usage == nil || !settings.Managed() {
+		return
+	}
+	if _, recorded := Recorded(c); recorded {
+		return
+	}
+	settled := *usage
+	settled.UsageSemantic = semantic
+	Record(c, FromUsage(&settled))
 }
 
 // Record keeps the units of the attempt that answered.

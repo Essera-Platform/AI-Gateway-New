@@ -460,3 +460,12 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | `web/src/i18n/locales/*.json` | Its text |
 | `relay/channel/aws/essera_sonic.go`, `essera/usage/usage.go` | A session that never called Bedrock is not reported |
 | `essera/apidocs/openapi.yaml`, `openapi.zh.yaml` | Such a session is not counted as a request |
+
+## Units of providers other than Bedrock (2026-12)
+
+- **OpenAI, Anthropic and every adapter other than AWS:** a request settled through `service.PostTextConsumeQuota` now reports to the Console the units the provider settled, split as Bedrock's are: uncached input, prompt-cache reads, cache writes with the 5-minute TTL and with the 1-hour TTL, and output. Until now only the AWS adapter recorded them; any other adapter's usage event carried only the prompt and completion tokens, so OpenAI's cached input was billed as plain input and Anthropic's cache reads and writes were not billed at all. OpenAI counts its cached tokens inside the prompt and Anthropic outside it; `metering.Settled` reads each by its semantic. Units the AWS adapter recorded stand. OpenAI's cache writes kept 12 hours are reported as the long-lived writes (`cache_write_1h_units`) and its 30-minute ones as the short-lived (`cache_write_units`), since OpenAI prices them apart.
+
+| File | Change |
+| --- | --- |
+| `essera/metering/metering.go`, `metering_test.go` | `Settled`: the units of an adapter that measured none; OpenAI's 12-hour cache writes |
+| `service/text_quota.go` | Calls it when a text request settles |
