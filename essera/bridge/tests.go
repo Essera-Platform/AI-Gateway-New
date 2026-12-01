@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/QuantumNous/new-api/essera/configsync"
@@ -31,4 +32,23 @@ func TestProvider(ctx context.Context, providerKey string) TestResult {
 	testCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return RunChannelTest(testCtx, &channel)
+}
+
+// ListChannelModels asks a provider which models its key may call, through the channel's own
+// key; the controller package sets it (new-api's upstream model list lives there).
+var ListChannelModels func(channel *model.Channel) ([]string, error)
+
+// ProviderModels lists the models the provider the Console names offers our key, for the
+// Console's model sync of a provider it cannot read itself (OpenAI, Anthropic). ok is false
+// when the Gateway has no such provider.
+func ProviderModels(providerKey string) (models []string, ok bool, err error) {
+	var channel model.Channel
+	if err := model.DB.Where("tag = ?", configsync.TagPrefix+providerKey).First(&channel).Error; err != nil {
+		return nil, false, nil
+	}
+	if ListChannelModels == nil {
+		return nil, true, errors.New("the Gateway cannot list a provider's models")
+	}
+	models, err = ListChannelModels(&channel)
+	return models, true, err
 }

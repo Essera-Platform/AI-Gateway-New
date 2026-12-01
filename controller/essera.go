@@ -285,6 +285,7 @@ func addEsseraKey(c *gin.Context, name string, expiredTime int64, params model.A
 
 func init() {
 	bridge.RunChannelTest = runEsseraChannelTest
+	bridge.ListChannelModels = fetchChannelUpstreamModelIDs
 	probes.RunChannel = runEsseraModelProbe
 }
 

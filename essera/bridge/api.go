@@ -26,6 +26,7 @@ func RegisterRoutes(router *gin.Engine) {
 	group.GET("/state", state)
 	group.POST("/providers/:key/test", testProvider)
 	group.GET("/providers/:key/telemetry", providerTelemetry)
+	group.GET("/providers/:key/models", providerModels)
 	group.GET("/traffic", traffic)
 	group.POST("/probes", runProbe)
 }
@@ -75,6 +76,22 @@ func testProvider(c *gin.Context) {
 		reply.Message = &result.Message
 	}
 	c.JSON(http.StatusOK, reply)
+}
+
+// providerModels answers GatewayClient.provider_models(key): the models the provider offers
+// our key, as its own API lists them.
+func providerModels(c *gin.Context) {
+	models, ok, err := ProviderModels(c.Param("key"))
+	if !ok {
+		c.JSON(http.StatusNotFound, gin.H{"message": "The Gateway has no such provider; its configuration may not have arrived yet."})
+		return
+	}
+	if err != nil {
+		common.SysError(common.LogText("essera: listing the models of %s: %s", c.Param("key"), err.Error()))
+		c.JSON(http.StatusBadGateway, gin.H{"message": "The provider did not list its models."})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"models": models})
 }
 
 type providerError struct {

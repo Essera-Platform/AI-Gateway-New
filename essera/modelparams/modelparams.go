@@ -1,6 +1,7 @@
-// Package modelparams lists the request parameters each Bedrock model of the
-// catalog accepts through the Gateway, as measured against Bedrock with the
-// model ids the Bedrock adaptor calls (eu-west-1, then us-east-1, 2026-11-23).
+// Package modelparams lists the request parameters each model of the catalog
+// accepts through the Gateway: Bedrock's as measured against Bedrock with the
+// model ids the Bedrock adaptor calls (eu-west-1, then us-east-1, 2026-11-23),
+// OpenAI's and Anthropic's as measured through their US endpoints (2026-12-01).
 //
 // Every chat model in the table accepts tools (one Converse call each with a
 // toolConfig, 2026-11-23).
@@ -143,6 +144,54 @@ var table = map[string]capability{
 	"zai.glm-4.7":                           sampling,
 	"zai.glm-4.7-flash":                     sampling,
 	"zai.glm-5":                             sampling,
+
+	// OpenAI and Anthropic called directly through the US endpoints, measured through the Gateway
+	// on 2026-12-01. OpenAI refuses stop for its reasoning models, and function tools on
+	// /v1/chat/completions for GPT-6 and GPT-5.6 ("use /v1/responses"); the Gateway drops the
+	// sampling parameters a reasoning model refuses, so none is offered for them.
+	"gpt-6.2-astra":          reasoning | noTools,
+	"gpt-6.2-sol":            reasoning | noTools,
+	"gpt-6-astra":            reasoning | noTools,
+	"gpt-6.1-sol":            reasoning | noTools,
+	"gpt-6.1-terra":          reasoning | noTools,
+	"gpt-6-sol":              reasoning | noTools,
+	"gpt-6-luna":             reasoning | noTools,
+	"gpt-5.6-sol":            reasoning | noTools,
+	"gpt-5.6-terra":          reasoning | noTools,
+	"gpt-5.6-luna":           reasoning | noTools,
+	"gpt-5.5":                reasoning,
+	"gpt-5.4":                reasoning,
+	"gpt-5.4-mini":           reasoning,
+	"gpt-5.4-nano":           reasoning,
+	"gpt-5.2":                reasoning,
+	"gpt-5.1":                reasoning,
+	"gpt-5":                  reasoning,
+	"gpt-5-mini":             reasoning,
+	"gpt-5-nano":             reasoning,
+	"o3":                     reasoning,
+	"gpt-4.1":                sampling | stop,
+	"gpt-4.1-mini":           sampling | stop,
+	"gpt-4o":                 sampling | stop,
+	"gpt-4o-mini":            sampling | stop,
+	"gpt-5.5-pro":            reasoning | noTools,
+	"gpt-5.4-pro":            reasoning | noTools,
+	"gpt-5.2-pro":            reasoning | noTools,
+	"gpt-5-pro":              reasoning | noTools,
+	"claude-fable-5-2":       stop | reasoning | toolChoiceAutoOnly,
+	"claude-fable-5-1":       stop | reasoning | toolChoiceAutoOnly,
+	"claude-fable-5":         stop | reasoning,
+	"claude-opus-5-5":        stop | reasoning | toolChoiceAutoOnly,
+	"claude-opus-5":          stop | reasoning,
+	"claude-opus-4-8":        stop | reasoning,
+	"claude-opus-4-7":        stop | reasoning,
+	"claude-opus-4-6":        sampling | samplingExclusive | stop | reasoning,
+	"claude-sonnet-5-5":      stop | reasoning | toolChoiceAutoOnly,
+	"claude-sonnet-5":        stop | reasoning,
+	"claude-sonnet-4-6":      sampling | samplingExclusive | stop | reasoning,
+	"claude-haiku-5-5":       stop | reasoning,
+	"text-embedding-3-small": embedding | dimensions,
+	"text-embedding-3-large": embedding | dimensions,
+	"text-embedding-ada-002": embedding,
 
 	"amazon.titan-embed-image-v1":   embedding | dimensions,
 	"amazon.titan-embed-text-v1":    embedding,

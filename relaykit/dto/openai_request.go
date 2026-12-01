@@ -342,6 +342,11 @@ func GetOpenAIChatCapabilities(modelName, reasoningEffort string) OpenAIChatCapa
 		capabilities.UseMaxCompletionTokens = true
 		capabilities.UseDeveloperRole = !strings.HasPrefix(modelName, "o1-mini") && !strings.HasPrefix(modelName, "o1-preview")
 		capabilities.SupportsTemperature = false
+		// Modified by Essera, 2026-12: OpenAI refuses top_p for o3 and later as well ("top_p is not supported with this model", o3, 2026-12-01).
+		if !strings.HasPrefix(modelName, "o1") {
+			capabilities.SupportsTopP = false
+			capabilities.SupportsLogProbs = false
+		}
 		return capabilities
 	}
 
@@ -369,7 +374,8 @@ func GetOpenAIChatCapabilities(modelName, reasoningEffort string) OpenAIChatCapa
 	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.1-terra
 	supportsSampling := false
 	if reasoningEffort == "" || reasoningEffort == "none" {
-		supportsSampling = isGPT6SolLuna || (isGPT61Terra && reasoningEffort == "none")
+		// Modified by Essera, 2026-12: GPT-6 Sol and Luna sample only with an explicit none effort, as GPT-6.1 Terra; by default they take only temperature 1 (2026-12-01).
+		supportsSampling = (isGPT6SolLuna || isGPT61Terra) && reasoningEffort == "none"
 		for _, model := range []string{"gpt-5.1", "gpt-5.2", "gpt-5.4"} {
 			if isOpenAIModelSnapshot(modelName, model) {
 				supportsSampling = true

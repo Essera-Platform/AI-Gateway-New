@@ -424,7 +424,8 @@ func TestTheModelSquareShowsAPersonOnlyTheirModelsWithTheConsolesPrices(t *testi
 	assert.Equal(t, "GPT-4o", first["display_name"])
 	assert.Empty(t, first["enable_groups"], "no groups on a managed gateway")
 	assert.Equal(t, "text", first["model_type"])
-	assert.Equal(t, []any{"max_tokens", "stream"}, first["supported_parameters"], "a model missing from the parameter table gets the safe set")
+	assert.Equal(t, []any{"temperature", "top_p", "max_tokens", "stop", "stream", "tools", "tool_choice"}, first["supported_parameters"],
+		"what OpenAI's gpt-4o accepts through the Gateway (essera/modelparams)")
 	assert.NotContains(t, first, "sampling_exclusive")
 
 	_, names, _ = pricing(users[snapshottest.AdminSub])

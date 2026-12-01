@@ -47,3 +47,15 @@ func TestTheUsEast1ModelsListWhatBedrockAccepts(t *testing.T) {
 	assert.Equal(t, []string{ToolChoiceAuto, ToolChoiceNone, ToolChoiceRequired}, Of("mistral.mistral-small-2402-v1:0", "text").ToolChoices)
 	assert.Equal(t, []string{Input, EncodingFormat}, Of("amazon.titan-embed-text-v1", "embedding").Supported)
 }
+
+func TestDirectOpenAIAndAnthropicModelsListWhatTheProvidersAccept(t *testing.T) {
+	assert.NotContains(t, Of("gpt-6.2-sol", "text").Supported, Tools, "OpenAI refuses function tools on chat completions for GPT-6")
+	assert.NotContains(t, Of("gpt-5.5", "text").Supported, Stop)
+	assert.Contains(t, Of("gpt-5.5", "text").Supported, Tools)
+	assert.Contains(t, Of("gpt-4o", "text").Supported, Temperature)
+	assert.NotContains(t, Of("gpt-4o", "text").Supported, ReasoningEffort)
+	assert.NotContains(t, Of("claude-opus-4-7", "text").Supported, Temperature, "deprecated from Opus 4.7 on")
+	assert.True(t, Of("claude-sonnet-4-6", "text").SamplingExclusive)
+	assert.Equal(t, []string{ToolChoiceAuto, ToolChoiceNone}, Of("claude-opus-5-5", "text").ToolChoices)
+	assert.Equal(t, []string{Input, Dimensions, EncodingFormat}, Of("text-embedding-3-large", "embedding").Supported)
+}

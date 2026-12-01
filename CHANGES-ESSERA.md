@@ -489,3 +489,15 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | --- | --- |
 | `essera/metering/metering.go`, `metering_test.go` | The uncached input of Claude's usage in OpenAI's format |
 | `relaykit/dto/openai_request.go`, `openai_request_zero_value_test.go` | GPT-6.2 Astra and Sol |
+
+## Model sync for OpenAI and Anthropic; their parameters (2026-12)
+
+- **Model list for the Console:** `GET /internal/essera/v1/providers/:key/models` (the Console's identity only) answers the models the provider offers our key, as its own API lists them, through the channel's key (new-api's upstream model list, `bridge.ListChannelModels`). The Console syncs OpenAI's and Anthropic's catalog with it every hour, as it syncs Bedrock with AWS. A provider that does not answer is a 502 with a plain message; its own error stays in the Gateway's log.
+- **Parameters of the direct models:** `essera/modelparams` lists what each OpenAI and Anthropic model accepts through the US endpoints, as measured on 2026-12-01. OpenAI's reasoning models take no `stop`; GPT-6 and GPT-5.6 take no function tools on `/v1/chat/completions` (OpenAI asks for `/v1/responses`); Claude from Opus 4.7 on takes no sampling parameters; Claude 4.6 takes `temperature` or `top_p`, not both; Fable 5.1/5.2, Opus 5.5 and Sonnet 5.5 take only `auto` and `none` as `tool_choice`.
+- **OpenAI sampling:** GPT-6 Sol and Luna sample only with an explicit `none` effort, as GPT-6.1 Terra does (by default OpenAI takes only temperature 1); o3 and later refuse `top_p` and logprobs as well as temperature. new-api's capability table now drops them for these models instead of passing them on to a 400.
+
+| File | Change |
+| --- | --- |
+| `essera/bridge/api.go`, `tests.go`, `bridge_test.go`, `controller/essera.go` | The provider's model list |
+| `essera/modelparams/modelparams.go`, `modelparams_test.go`, `controller/essera_pages_test.go` | OpenAI's and Anthropic's models |
+| `relaykit/dto/openai_request.go`, `openai_request_zero_value_test.go`, `controller/channel_test_request_test.go` | GPT-6 Sol and Luna; o3's top_p |
