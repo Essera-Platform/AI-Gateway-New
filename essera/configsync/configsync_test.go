@@ -78,6 +78,24 @@ func TestApplyProjectsProvidersIntoChannels(t *testing.T) {
 	assert.Equal(t, int64(3), snapshot.Current().Version)
 }
 
+func TestAnthropicInAUSRegionKeepsToUSInference(t *testing.T) {
+	setup(t)
+	s := snapshottest.Sample()
+	anthropic := snapshot.Provider{Key: "anthropic", Name: "Anthropic", Endpoint: "https://api.anthropic.com/v1",
+		Region: "us-east-1", Status: snapshot.StatusActive, KeyReference: common.GetPointer("essera/test/anthropic"),
+		Models: []snapshot.ProviderModel{{Key: "claude-sonnet-5-5", DisplayName: "Claude Sonnet 5.5", Modality: "text", Status: snapshot.StatusActive}}}
+	s.Providers.Providers = append(s.Providers.Providers, anthropic)
+
+	apply(t, 3, s)
+	projected := channels(t)
+	assert.Equal(t, map[string]any{"inference_geo": "us"}, projected["essera/anthropic"].GetParamOverride())
+	assert.Empty(t, projected["essera/openai"].GetParamOverride(), "only Anthropic routes by inference_geo")
+
+	s.Providers.Providers[len(s.Providers.Providers)-1].Region = "eu-west-1"
+	apply(t, 4, s)
+	assert.Empty(t, channels(t)["essera/anthropic"].GetParamOverride(), "outside the US the override is cleared")
+}
+
 func TestReapplyingFollowsTheCatalog(t *testing.T) {
 	setup(t)
 	apply(t, 3, snapshottest.Sample())

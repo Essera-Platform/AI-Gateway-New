@@ -469,3 +469,13 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | --- | --- |
 | `essera/metering/metering.go`, `metering_test.go` | `Settled`: the units of an adapter that measured none; OpenAI's 12-hour cache writes |
 | `service/text_quota.go` | Calls it when a text request settles |
+
+## Anthropic kept to US inference; the API docs name every provider (2026-12)
+
+- **US-only inference for Anthropic:** Anthropic runs a request in any geography unless it names `inference_geo: "us"`. A provider the Console places in a US region (`us-*`) now has its channel send `inference_geo: "us"` on every request (the channel's parameter override), as Bedrock in us-east-1 keeps to the US; another region clears it. Anthropic bills US-only inference at 1.1x, which the Console's cost rates carry.
+- **API docs:** the introduction no longer says every model runs on Bedrock; every model runs in the US, on Bedrock in us-east-1 or with OpenAI and Anthropic directly, each kept to its US infrastructure.
+
+| File | Change |
+| --- | --- |
+| `essera/configsync/channels.go`, `configsync_test.go` | `inference_geo: "us"` for Anthropic in a US region |
+| `essera/apidocs/openapi.yaml`, `openapi.zh.yaml` | Where models run |

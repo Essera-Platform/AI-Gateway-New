@@ -209,6 +209,13 @@ func saveChannel(channel *model.Channel, provider *snapshot.Provider, adapter in
 	if adapter == constant.ChannelTypeVertexAi {
 		channel.Other = provider.Region
 	}
+	// Anthropic runs a request in any geography unless it names inference_geo "us". A provider
+	// the Console places in a US region keeps to US infrastructure, as Bedrock in us-east-1 does;
+	// an empty override clears one an earlier region set.
+	channel.ParamOverride = common.GetPointer("")
+	if adapter == constant.ChannelTypeAnthropic && strings.HasPrefix(strings.ToLower(provider.Region), "us") {
+		channel.ParamOverride = common.GetPointer(`{"inference_geo":"us"}`)
+	}
 	if channel.Id == 0 {
 		return channel.Insert()
 	}
