@@ -7876,7 +7876,7 @@
     "Long context prices apply to every token of a request whose prompt is longer than the model’s long-context size.": "当请求的提示超过模型的长上下文长度时，长上下文价格适用于该请求的所有 token。",
     "Access is managed by your organisation's administrator in the Essera Operations Console.": "访问权限由贵组织的管理员在 Essera 运营控制台中管理。",
     "Ask the model to read figures and explain the trends.": "让模型解读数据并说明趋势。",
-    "AWS Bedrock models on this Gateway. Prices in USD per 1M tokens.": "本网关提供的 AWS Bedrock 模型。价格以美元计，按每 1M Token 计价。",
+    "AI models on this Gateway. Prices in USD per 1M tokens.": "本网关提供的 AI 模型。价格以美元计，按每 1M Token 计价。",
     "Change email": "更换邮箱",
     "Check your email": "查收邮件",
     "Code expires in": "验证码有效期剩余",
