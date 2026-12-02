@@ -7846,7 +7846,7 @@
     "Checked {{when}}": "Đã kiểm tra {{when}}",
     "Status temporarily unavailable": "Trạng thái tạm thời không khả dụng",
     "Service status": "Trạng thái dịch vụ",
-    "Provider health over the last hour": "Tình trạng nhà cung cấp trong giờ qua",
+    "Provider health over the last hour, or the last day or week for an idle provider": "Tình trạng nhà cung cấp trong giờ qua, hoặc trong ngày hay tuần qua với nhà cung cấp không hoạt động",
     "Providers": "Nhà cung cấp",
     "API Docs": "Tài liệu API",
     "Loading API documentation...": "Đang tải tài liệu API...",

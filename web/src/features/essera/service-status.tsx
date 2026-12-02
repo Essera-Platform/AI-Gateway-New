@@ -171,7 +171,9 @@ export function ServiceStatusPanel() {
           {t('Service status')}
         </span>
       }
-      description={t('Provider health over the last hour')}
+      description={t(
+        'Provider health over the last hour, or the last day or week for an idle provider'
+      )}
       loading={query.isPending}
       empty={unavailable || (providers.length === 0 && !maintenance)}
       emptyMessage={emptyMessage}

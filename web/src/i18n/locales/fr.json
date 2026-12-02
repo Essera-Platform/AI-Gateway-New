@@ -7846,7 +7846,7 @@
     "Checked {{when}}": "Vérifié {{when}}",
     "Status temporarily unavailable": "Statut temporairement indisponible",
     "Service status": "État du service",
-    "Provider health over the last hour": "État des fournisseurs sur la dernière heure",
+    "Provider health over the last hour, or the last day or week for an idle provider": "État des fournisseurs sur la dernière heure, ou sur le dernier jour ou la dernière semaine pour un fournisseur inactif",
     "Providers": "Fournisseurs",
     "API Docs": "Documentation API",
     "Loading API documentation...": "Chargement de la documentation API...",

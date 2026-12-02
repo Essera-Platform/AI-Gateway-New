@@ -7846,7 +7846,7 @@
     "Checked {{when}}": "檢查於 {{when}}",
     "Status temporarily unavailable": "狀態暫時無法取得",
     "Service status": "服務狀態",
-    "Provider health over the last hour": "過去一小時的供應商狀態",
+    "Provider health over the last hour, or the last day or week for an idle provider": "供應商過去一小時的狀態；閒置的供應商顯示過去一天或一週的狀態",
     "Providers": "供應商",
     "API Docs": "API 文件",
     "Loading API documentation...": "正在載入 API 文件...",
