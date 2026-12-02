@@ -7846,7 +7846,7 @@
     "Checked {{when}}": "Проверено {{when}}",
     "Status temporarily unavailable": "Статус временно недоступен",
     "Service status": "Состояние сервиса",
-    "Provider health over the last hour": "Состояние провайдеров за последний час",
+    "Provider health over the last hour, or the last day or week for an idle provider": "Состояние провайдеров за последний час, а для простаивающих — за последние сутки или неделю",
     "Providers": "Провайдеры",
     "API Docs": "Документация API",
     "Loading API documentation...": "Загрузка документации API...",

@@ -7891,7 +7891,7 @@
     "Checked {{when}}": "Checked {{when}}",
     "Status temporarily unavailable": "Status temporarily unavailable",
     "Service status": "Service status",
-    "Provider health over the last hour": "Provider health over the last hour",
+    "Provider health over the last hour, or the last day or week for an idle provider": "Provider health over the last hour, or the last day or week for an idle provider",
     "Providers": "Providers",
     "API Docs": "API Docs",
     "Loading API documentation...": "Loading API documentation...",

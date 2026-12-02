@@ -7846,7 +7846,7 @@
     "Checked {{when}}": "確認: {{when}}",
     "Status temporarily unavailable": "ステータスは一時的に利用できません",
     "Service status": "サービスの状態",
-    "Provider health over the last hour": "直近1時間のプロバイダーの状態",
+    "Provider health over the last hour, or the last day or week for an idle provider": "直近1時間のプロバイダーの状態（アイドル中のプロバイダーは直近1日または1週間）",
     "Providers": "プロバイダー",
     "API Docs": "APIドキュメント",
     "Loading API documentation...": "APIドキュメントを読み込んでいます...",
