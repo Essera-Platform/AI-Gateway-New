@@ -6,8 +6,7 @@
   zh: "用一个 API 调用您 Essera 账户中的 AI 模型。"
 - en: |
     The Essera AI Gateway serves the AI models of your Essera account through one API. Every model runs in the
-    **United States**: on Amazon Bedrock in the US East (N. Virginia) region, us-east-1, or with OpenAI and Anthropic
-    directly, each kept to its US infrastructure. Your requests and their answers are processed there.
+    **United States**, on its provider's US infrastructure. Your requests and their answers are processed there.
 
     The API follows the OpenAI and Anthropic request formats, so their SDKs and the tools built on them work with
     the Gateway. They are only clients of the Gateway: they send every request to the address below, never to
@@ -44,7 +43,7 @@
     `anthropic.claude-sonnet-4-6`, `amazon.nova-lite-v1:0` or `amazon.titan-embed-text-v2:0`. You see and may call only the models your account is allowed to use; any other
     model is refused with 403.
 
-    Use the catalog id even when Bedrock serves a model through a US inference profile: the Gateway calls the
+    Use the catalog id even when a model is served through a US inference profile: the Gateway calls the
     profile for you, and your usage keeps the catalog id. Requests stay in the US geography.
 
     Text models answer on `/v1/chat/completions`, `/v1/responses` and `/v1/messages`, whatever their vendor: the
@@ -63,7 +62,7 @@
       when it ends. Cached prompt tokens, read or written, count as prompt tokens.
     - **Prices** per model are on the **Model Square**. Your **Usage Logs** and **Dashboard** show every request, its
       tokens and its cost, and the account summary shows what is left of each limit.
-    - Each model on Bedrock also has a request rate per minute. Past it, the Gateway answers 429; wait a minute and
+    - Each model also has a request rate per minute, set by its provider. Past it, the Gateway answers 429; wait a minute and
       retry.
 
     ## Errors
@@ -75,7 +74,7 @@
 
     | Status | `error.code` | Meaning |
     | --- | --- | --- |
-    | 400 | `invalid_request` | The request is not valid for the model, for example a missing field, an unsupported image type or more than 256 embedding inputs. Bedrock's own validation errors are passed on with this code. |
+    | 400 | `invalid_request` | The request is not valid for the model, for example a missing field, an unsupported image type or more than 256 embedding inputs. The model provider's own validation errors are passed on with this code. |
     | 400 | (type `invalid_request_error`) | Nova 2 at high reasoning effort does not accept `max_tokens`: remove `max_tokens` or use medium reasoning effort. |
     | 400 | (type `invalid_request_error`) | More than 20 images or 5 documents in one request, an image over 3.75 MB or a document over 4.5 MB. |
     | 401 | `essera_unauthenticated` | The API key is missing, not valid, expired or deleted, or its owner is no longer active. |
@@ -87,7 +86,7 @@
     | 413 | `read_request_body_failed` | The request body is larger than the Gateway accepts. |
     | 429 | `essera_quota_exceeded` | Your account has reached its monthly requests, tokens or spend limit. |
     | 429 | `essera_provider_rate_limited` | The model's request rate per minute is reached; retry in a minute. |
-    | 429 | `rate_limit_exceeded`, `quota_exceeded` | Bedrock throttled the request; retry later. |
+    | 429 | `rate_limit_exceeded`, `quota_exceeded` | The model provider throttled the request; retry later. |
     | 503 | `essera_maintenance` | The Gateway is in maintenance. `Retry-After` says when to retry, when the end is known. |
     | 503 | `essera_unavailable` | The Gateway cannot check your key or limits right now; retry shortly. |
     | 503 | (none) | No provider can serve the model right now. |
@@ -192,8 +191,7 @@
     need the same three values: base URL `https://ai-gateway.example.com/v1`, your API key, and the model id.
   zh: |
     Essera AI 网关通过一个 API 提供您 Essera 账户中的 AI 模型。所有模型都运行在
-    **美国**：在 Amazon Bedrock 美国东部（弗吉尼亚北部）区域 us-east-1 上运行，或直接由 OpenAI 和 Anthropic
-    提供，且均限定在其美国基础设施内。您的请求及其回答都在美国处理。
+    **美国**，均在其提供方的美国基础设施上运行。您的请求及其回答都在美国处理。
 
     该 API 遵循 OpenAI 和 Anthropic 的请求格式，因此它们的 SDK 以及基于这些 SDK 构建的工具都可以与网关配合使用。
     这些 SDK 只是网关的客户端：它们把每个请求都发送到下方的地址，绝不会发往 OpenAI 或 Anthropic，
@@ -227,7 +225,7 @@
     模型以其目录 ID 命名，与 **模型广场** 和 `GET /v1/models` 显示的一致，例如
     `anthropic.claude-sonnet-4-6`、`amazon.nova-lite-v1:0` 或 `amazon.titan-embed-text-v2:0`。您只能看到并调用账户允许使用的模型；调用其他模型会被拒绝并返回 403。
 
-    即使 Bedrock 通过美国推理配置文件（inference profile）提供某个模型，也请使用目录 ID：网关会替您调用该配置文件，
+    即使某个模型通过美国推理配置文件（inference profile）提供，也请使用目录 ID：网关会替您调用该配置文件，
     您的用量记录仍使用目录 ID。请求始终留在美国地理范围内。
 
     文本模型无论来自哪家厂商，都可通过 `/v1/chat/completions`、`/v1/responses` 和 `/v1/messages` 调用：
@@ -245,7 +243,7 @@
       缓存的提示 Token，无论是读取还是写入，都计为提示 Token。
     - 每个模型的**价格**见 **模型广场**。您的 **使用日志** 和 **仪表盘** 会显示每个请求及其 Token 数和费用，
       账户概览会显示每项限额的剩余量。
-    - Bedrock 上的每个模型还有每分钟请求速率限制。超出后网关返回 429；请等待一分钟后重试。
+    - 每个模型还有由其提供方设定的每分钟请求速率限制。超出后网关返回 429；请等待一分钟后重试。
 
     ## 错误
 
@@ -256,7 +254,7 @@
 
     | 状态码 | `error.code` | 含义 |
     | --- | --- | --- |
-    | 400 | `invalid_request` | 请求对该模型无效，例如缺少字段、图像类型不受支持或嵌入输入超过 256 条。Bedrock 自身的校验错误也以此代码返回。 |
+    | 400 | `invalid_request` | 请求对该模型无效，例如缺少字段、图像类型不受支持或嵌入输入超过 256 条。模型提供方自身的校验错误也以此代码返回。 |
     | 400 | （type 为 `invalid_request_error`） | 高推理强度下的 Nova 2 不接受 `max_tokens`：请删除 `max_tokens` 或改用中等推理强度。 |
     | 400 | （type 为 `invalid_request_error`） | 单个请求中超过 20 张图像或 5 个文档，或图像超过 3.75 MB、文档超过 4.5 MB。 |
     | 401 | `essera_unauthenticated` | API 密钥缺失、无效、已过期或已删除，或其所有者已不再处于活跃状态。 |
@@ -268,7 +266,7 @@
     | 413 | `read_request_body_failed` | 请求体超出网关接受的大小。 |
     | 429 | `essera_quota_exceeded` | 您的账户已达到月度请求数、Token 数或花费限额。 |
     | 429 | `essera_provider_rate_limited` | 已达到该模型的每分钟请求速率；请一分钟后重试。 |
-    | 429 | `rate_limit_exceeded`, `quota_exceeded` | Bedrock 对请求进行了限流；请稍后重试。 |
+    | 429 | `rate_limit_exceeded`, `quota_exceeded` | 模型提供方对请求进行了限流；请稍后重试。 |
     | 503 | `essera_maintenance` | 网关正在维护。若已知结束时间，`Retry-After` 会说明何时重试。 |
     | 503 | `essera_unavailable` | 网关暂时无法检查您的密钥或限额；请稍后重试。 |
     | 503 | （无） | 当前没有可提供该模型的供应商。 |
@@ -495,8 +493,8 @@
   zh: "放在 `x-api-key` 请求头中的同一 API 密钥，与 Anthropic SDK 的发送方式一致。适用于 `/v1/messages` 和 `/v1/models`。"
 - en: "The request is not valid for the model."
   zh: "请求对该模型无效。"
-- en: "A request Bedrock refuses"
-  zh: "被 Bedrock 拒绝的请求"
+- en: "A request the model refuses"
+  zh: "被模型拒绝的请求"
 - en: "Nova 2 at high effort with max_tokens"
   zh: "高推理强度的 Nova 2 携带 max_tokens"
 - en: "The request is not valid for the model, in the Anthropic error format."
@@ -699,7 +697,7 @@
 
     Nova Sonic is a speech model and answers audio only. Text from `conversation.item.create` can only accompany
     audio: text sent before the first audio is passed on with it. A `response.create` before any audio is
-    answered with an `error` event, code `audio_required`, and nothing is sent to Bedrock or billed. A session
+    answered with an `error` event, code `audio_required`, and nothing is sent to the model or billed. A session
     that ends without any audio is not counted as a request.
   zh: |
     以 OpenAI Realtime 格式打开与 Amazon Nova Sonic（`amazon.nova-2-sonic-v1:0`、`amazon.nova-2-5-sonic`）的
@@ -709,4 +707,4 @@
 
     Nova Sonic 是语音模型，只回应音频。通过 `conversation.item.create` 发送的文本只能随音频一起使用：在第一段音频之前
     发送的文本会随音频一并传递。在发送任何音频之前发出的 `response.create` 会收到代码为 `audio_required` 的 `error`
-    事件，不会向 Bedrock 发送任何内容，也不会计费。未发送任何音频即结束的会话不计为请求。
+    事件，不会向模型发送任何内容，也不会计费。未发送任何音频即结束的会话不计为请求。

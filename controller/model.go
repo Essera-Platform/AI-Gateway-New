@@ -8,6 +8,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	esserasettings "github.com/QuantumNous/new-api/essera/settings"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay"
@@ -174,6 +175,9 @@ func buildOpenAIModel(modelName string, ownerByModel map[string]string) dto.Open
 	}
 	if owner, ok := ownerByModel[modelName]; ok && owner != "" {
 		oaiModel.OwnedBy = owner
+	}
+	if esserasettings.Managed() { // Modified by Essera, 2026-12: a managed gateway names no provider.
+		oaiModel.OwnedBy = "essera"
 	}
 	oaiModel.SupportedEndpointTypes = model.GetModelSupportEndpointTypes(modelName)
 	return oaiModel

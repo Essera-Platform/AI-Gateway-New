@@ -341,7 +341,7 @@ describe("Model Square on a managed gateway", () => {
     expect(screen.getByText("Claude Sonnet 4")).toBeVisible();
     expect(
       screen.getByText(
-        "AWS Bedrock is currently returning errors for this model",
+        "This model is currently returning errors",
       ),
     ).toBeVisible();
   });
@@ -353,7 +353,7 @@ describe("Model Square on a managed gateway", () => {
 
     expect(
       screen.queryByText(
-        "AWS Bedrock is currently returning errors for this model",
+        "This model is currently returning errors",
       ),
     ).not.toBeInTheDocument();
   });
@@ -456,7 +456,7 @@ describe("Model details on a managed gateway", () => {
 
     expect(
       screen.getByText(
-        "AWS Bedrock is currently returning errors for this model",
+        "This model is currently returning errors",
       ),
     ).toBeVisible();
     expect(screen.queryByText("Availability")).not.toBeInTheDocument();

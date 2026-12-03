@@ -28,6 +28,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { useEsseraManaged } from '@/features/essera/use-essera-managed'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { resolveModelProvider } from '@/lib/model-provider'
 import { cn } from '@/lib/utils'
@@ -46,7 +47,9 @@ interface ModelBadgeProps {
 }
 
 function ModelBadgeContent(props: ModelBadgeProps & { copyable: boolean }) {
-  const provider = resolveModelProvider(props.modelName)
+  // Modified by Essera, 2026-12: a managed gateway shows no provider's icon.
+  const { managed } = useEsseraManaged()
+  const provider = managed ? null : resolveModelProvider(props.modelName)
 
   return (
     <StatusBadge
