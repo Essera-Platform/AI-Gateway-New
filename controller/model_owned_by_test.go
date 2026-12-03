@@ -116,3 +116,10 @@ func TestGetModelListGroupsUsesFilteredTokenAutoGroupsSnapshot(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, groups.ownerGroups)
 }
+
+// Added by Essera, 2026-12: a managed gateway names no provider in /v1/models.
+func TestAManagedGatewayOwnsEveryModelItself(t *testing.T) {
+	t.Setenv("ESSERA_MANAGED", "true")
+	require.Equal(t, "essera", buildOpenAIModel("gpt-5.4", map[string]string{"gpt-5.4": "openai"}).OwnedBy)
+	require.Equal(t, "essera", buildOpenAIModel("amazon.nova-lite-v1:0", map[string]string{"amazon.nova-lite-v1:0": "aws"}).OwnedBy)
+}

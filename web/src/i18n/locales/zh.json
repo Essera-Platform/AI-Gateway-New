@@ -7913,7 +7913,7 @@
     "API formats": "API 格式",
     "At a glance": "一览",
     "Audit log": "审计日志",
-    "Call AWS Bedrock models through one OpenAI- and Anthropic-compatible API, with your organisation’s limits, models and countries enforced on every request.": "通过一个兼容 OpenAI 和 Anthropic 的 API 调用 AWS Bedrock 模型，每个请求都会执行贵组织设定的限额、模型和国家/地区规则。",
+    "Call AI models through one OpenAI- and Anthropic-compatible API, with your organisation’s limits, models and countries enforced on every request.": "通过一个兼容 OpenAI 和 Anthropic 的 API 调用 AI 模型，每个请求都会执行您组织的限额、模型和国家/地区规则。",
     "Choose light or dark mode": "选择浅色或深色模式",
     "Create a key": "创建密钥",
     "Create and revoke your own keys": "自行创建和吊销密钥",
@@ -7986,7 +7986,7 @@
     "Search unit": "搜索单位",
     "search unit": "搜索单位",
     "{{count}} search units": "{{count}} 搜索单位",
-    "AWS Bedrock is currently returning errors for this model": "AWS Bedrock 目前对此模型返回错误",
-    "Recent requests for this model failed because AWS could not process them. You can still try it.": "此模型最近的请求均因 AWS 无法处理而失败。您仍可以尝试调用。"
+    "This model is currently returning errors": "此模型目前返回错误",
+    "Recent requests for this model failed because the model provider could not process them. You can still try it.": "此模型最近的请求均因模型提供方无法处理而失败。您仍可以尝试调用。"
   }
 }

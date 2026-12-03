@@ -5,8 +5,7 @@ info:
   summary: One API for the AI models of your Essera account.
   description: |
     The Essera AI Gateway serves the AI models of your Essera account through one API. Every model runs in the
-    **United States**: on Amazon Bedrock in the US East (N. Virginia) region, us-east-1, or with OpenAI and Anthropic
-    directly, each kept to its US infrastructure. Your requests and their answers are processed there.
+    **United States**, on its provider's US infrastructure. Your requests and their answers are processed there.
 
     The API follows the OpenAI and Anthropic request formats, so their SDKs and the tools built on them work with
     the Gateway. They are only clients of the Gateway: they send every request to the address below, never to
@@ -43,7 +42,7 @@ info:
     `anthropic.claude-sonnet-4-6`, `amazon.nova-lite-v1:0` or `amazon.titan-embed-text-v2:0`. You see and may call only the models your account is allowed to use; any other
     model is refused with 403.
 
-    Use the catalog id even when Bedrock serves a model through a US inference profile: the Gateway calls the
+    Use the catalog id even when a model is served through a US inference profile: the Gateway calls the
     profile for you, and your usage keeps the catalog id. Requests stay in the US geography.
 
     Text models answer on `/v1/chat/completions`, `/v1/responses` and `/v1/messages`, whatever their vendor: the
@@ -62,7 +61,7 @@ info:
       when it ends. Cached prompt tokens, read or written, count as prompt tokens.
     - **Prices** per model are on the **Model Square**. Your **Usage Logs** and **Dashboard** show every request, its
       tokens and its cost, and the account summary shows what is left of each limit.
-    - Each model on Bedrock also has a request rate per minute. Past it, the Gateway answers 429; wait a minute and
+    - Each model also has a request rate per minute, set by its provider. Past it, the Gateway answers 429; wait a minute and
       retry.
 
     ## Errors
@@ -74,7 +73,7 @@ info:
 
     | Status | `error.code` | Meaning |
     | --- | --- | --- |
-    | 400 | `invalid_request` | The request is not valid for the model, for example a missing field, an unsupported image type or more than 256 embedding inputs. Bedrock's own validation errors are passed on with this code. |
+    | 400 | `invalid_request` | The request is not valid for the model, for example a missing field, an unsupported image type or more than 256 embedding inputs. The model provider's own validation errors are passed on with this code. |
     | 400 | (type `invalid_request_error`) | Nova 2 at high reasoning effort does not accept `max_tokens`: remove `max_tokens` or use medium reasoning effort. |
     | 400 | (type `invalid_request_error`) | More than 20 images or 5 documents in one request, an image over 3.75 MB or a document over 4.5 MB. |
     | 401 | `essera_unauthenticated` | The API key is missing, not valid, expired or deleted, or its owner is no longer active. |
@@ -86,7 +85,7 @@ info:
     | 413 | `read_request_body_failed` | The request body is larger than the Gateway accepts. |
     | 429 | `essera_quota_exceeded` | Your account has reached its monthly requests, tokens or spend limit. |
     | 429 | `essera_provider_rate_limited` | The model's request rate per minute is reached; retry in a minute. |
-    | 429 | `rate_limit_exceeded`, `quota_exceeded` | Bedrock throttled the request; retry later. |
+    | 429 | `rate_limit_exceeded`, `quota_exceeded` | The model provider throttled the request; retry later. |
     | 503 | `essera_maintenance` | The Gateway is in maintenance. `Retry-After` says when to retry, when the end is known. |
     | 503 | `essera_unavailable` | The Gateway cannot check your key or limits right now; retry shortly. |
     | 503 | (none) | No provider can serve the model right now. |
@@ -993,7 +992,7 @@ paths:
 
         Nova Sonic is a speech model and answers audio only. Text from `conversation.item.create` can only accompany
         audio: text sent before the first audio is passed on with it. A `response.create` before any audio is
-        answered with an `error` event, code `audio_required`, and nothing is sent to Bedrock or billed. A session
+        answered with an `error` event, code `audio_required`, and nothing is sent to the model or billed. A session
         that ends without any audio is not counted as a request.
       parameters:
         - name: model
@@ -1032,7 +1031,7 @@ components:
             $ref: "#/components/schemas/Error"
           examples:
             invalid:
-              summary: A request Bedrock refuses
+              summary: A request the model refuses
               value:
                 error:
                   message: "image type \"image/bmp\" is not supported; use PNG, JPEG, GIF or WebP (request id: 20261120093015123456789abcdef)"

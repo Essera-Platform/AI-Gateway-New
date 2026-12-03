@@ -10,7 +10,7 @@ const fable = {
   value: "anthropic.claude-fable-5",
 };
 const nova = { label: "amazon.nova-lite-v1:0", value: "amazon.nova-lite-v1:0" };
-const note = "AWS Bedrock is currently returning errors for this model";
+const note = "This model is currently returning errors";
 
 afterEach(() => cleanup());
 

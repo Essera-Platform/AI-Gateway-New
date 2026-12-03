@@ -692,7 +692,7 @@
     "Apply selected changes": "Apply selected changes",
     "At a glance": "At a glance",
     "Audit log": "Audit log",
-    "Call AWS Bedrock models through one OpenAI- and Anthropic-compatible API, with your organisation’s limits, models and countries enforced on every request.": "Call AWS Bedrock models through one OpenAI- and Anthropic-compatible API, with your organisation’s limits, models and countries enforced on every request.",
+    "Call AI models through one OpenAI- and Anthropic-compatible API, with your organisation’s limits, models and countries enforced on every request.": "Call AI models through one OpenAI- and Anthropic-compatible API, with your organisation’s limits, models and countries enforced on every request.",
     "Choose light or dark mode": "Choose light or dark mode",
     "Create a key": "Create a key",
     "Create and revoke your own keys": "Create and revoke your own keys",
@@ -7982,7 +7982,7 @@
     "Search unit": "Search unit",
     "search unit": "search unit",
     "{{count}} search units": "{{count}} search units",
-    "AWS Bedrock is currently returning errors for this model": "AWS Bedrock is currently returning errors for this model",
-    "Recent requests for this model failed because AWS could not process them. You can still try it.": "Recent requests for this model failed because AWS could not process them. You can still try it."
+    "This model is currently returning errors": "This model is currently returning errors",
+    "Recent requests for this model failed because the model provider could not process them. You can still try it.": "Recent requests for this model failed because the model provider could not process them. You can still try it."
   }
 }

@@ -68,7 +68,7 @@ export function Playground() {
       withAvailabilityNotes(
         models,
         pricedModels,
-        t("AWS Bedrock is currently returning errors for this model"),
+        t("This model is currently returning errors"),
       ),
     [models, pricedModels, t],
   );

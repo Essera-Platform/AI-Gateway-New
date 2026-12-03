@@ -43,7 +43,7 @@ function Hero(props: { isAuthenticated: boolean }) {
           </h1>
           <p className='text-sidebar-foreground mb-8 max-w-xl text-base leading-relaxed sm:text-lg'>
             {t(
-              'Call AWS Bedrock models through one OpenAI- and Anthropic-compatible API, with your organisation’s limits, models and countries enforced on every request.'
+              'Call AI models through one OpenAI- and Anthropic-compatible API, with your organisation’s limits, models and countries enforced on every request.'
             )}
           </p>
           <div className='flex w-full flex-wrap items-center gap-4 sm:w-auto'>

@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 
 import {
   categorizeModels,
@@ -27,6 +27,12 @@ import {
 import { getLobeIconNames } from '@/lib/lobe-icon'
 
 import { ModelBadge } from '../model-badge'
+
+// Added by Essera, 2026-12: whether the gateway is managed, per test.
+const gateway = vi.hoisted(() => ({ managed: false }))
+vi.mock('@/features/essera/use-essera-managed', () => ({
+  useEsseraManaged: () => ({ managed: gateway.managed, signInMode: 'email_otp' }),
+}))
 
 const providers = [
   {
@@ -311,6 +317,20 @@ it('shows the OpenAI icon in the mobile model button', () => {
   expect(
     screen.getByRole('button', { name: 'Model: codex-auto-review' })
   ).toContainElement(screen.getByLabelText('OpenAI'))
+})
+
+// Added by Essera, 2026-12: a managed gateway names no provider.
+afterEach(() => {
+  gateway.managed = false
+})
+
+it('shows no provider icon for a model on a managed gateway', () => {
+  gateway.managed = true
+  render(<ModelBadge modelName='amazon.nova-lite-v1:0' />)
+
+  expect(screen.getByText('amazon.nova-lite-v1:0')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Amazon Bedrock')).toBeNull()
+  expect(screen.queryByLabelText('AWS')).toBeNull()
 })
 
 it('makes the Wan icon available to model icon selectors', () => {

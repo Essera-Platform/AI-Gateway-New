@@ -7880,7 +7880,7 @@
     "Search unit": "搜尋單位",
     "search unit": "搜尋單位",
     "{{count}} search units": "{{count}} 搜尋單位",
-    "AWS Bedrock is currently returning errors for this model": "AWS Bedrock 目前對此模型回傳錯誤",
-    "Recent requests for this model failed because AWS could not process them. You can still try it.": "此模型最近的請求均因 AWS 無法處理而失敗。您仍可以嘗試呼叫。"
+    "This model is currently returning errors": "此模型目前回傳錯誤",
+    "Recent requests for this model failed because the model provider could not process them. You can still try it.": "此模型最近的請求皆因模型提供方無法處理而失敗。您仍可嘗試呼叫。"
   }
 }
