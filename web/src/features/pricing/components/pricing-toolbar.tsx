@@ -213,7 +213,7 @@ export function PricingToolbar(props: PricingToolbarProps) {
             <SheetTitle>{t('Filter')}</SheetTitle>
             <SheetDescription>
               {managed
-                ? t('Refine models by provider, type, and tags.')
+                ? t('Refine models by type.')
                 : t(
                     'Filter models by provider, group, type, endpoint, and tags.'
                   )}

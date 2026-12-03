@@ -177,6 +177,7 @@ func TestAPersonsUsageLogsAreTheConsolesLedgerInNewAPIsFormat(t *testing.T) {
 	require.Len(t, charges, 4, "what each unit came to, as the Console rated it")
 	assert.Equal(t, map[string]any{"unit": "cache_read_tokens", "quantity": float64(5000), "amount": "0.001500", "currency": "USD"}, charges[1])
 	assert.Nil(t, charges[3].(map[string]any)["amount"], "an unpriced unit stays unpriced")
+	assert.NotContains(t, other["essera"], "provider", "no provider is named to the customer")
 
 	console.on("GET /internal/v1/usage", http.StatusBadGateway, `{}`)
 	down := page(t, users[snapshottest.AdminSub], http.MethodGet, "/api/log/self", "", GetUserLogs, "/api/log/self")
@@ -274,7 +275,11 @@ func TestOnlyAnAdminSeesAndAddsTheCustomersPeople(t *testing.T) {
 
 func TestOnlyAnAdminSeesTheServiceStatusFromTheConsole(t *testing.T) {
 	console, users := consolePages(t)
-	console.on("GET /internal/v1/status", http.StatusOK, `{"providers":[{"name":"AWS Bedrock","region":"eu-west-1","status":"degraded","availability_last_hour":93.5,"p50_ms":840,"checked_at":"2026-11-20T09:30:00Z","models":12}],"maintenance":{"status":"scheduled","message":"Upgrade","starts_at":"2026-11-22T02:00:00Z","ends_at":"2026-11-22T03:00:00Z"}}`)
+	console.on("GET /internal/v1/status", http.StatusOK, `{"providers":[
+		{"name":"AWS Bedrock","region":"eu-west-1","status":"degraded","availability_last_hour":93.5,"p50_ms":840,"checked_at":"2026-11-20T09:30:00Z","models":12},
+		{"name":"OpenAI","region":"us-east-1","status":"operational","availability_last_hour":99.5,"p50_ms":1160,"checked_at":"2026-11-20T09:31:00Z","models":4},
+		{"name":"Anthropic","region":"us-east-1","status":"operational","availability_last_hour":null,"p50_ms":null,"checked_at":null,"models":2}],
+		"maintenance":{"status":"scheduled","message":"Upgrade","starts_at":"2026-11-22T02:00:00Z","ends_at":"2026-11-22T03:00:00Z"}}`)
 	get := func(userID int) pageResponse {
 		return page(t, userID, http.MethodGet, "/api/essera/status", "", EsseraStatus, "/api/essera/status")
 	}
@@ -288,9 +293,12 @@ func TestOnlyAnAdminSeesTheServiceStatusFromTheConsole(t *testing.T) {
 	require.True(t, shown.Success, shown.raw)
 	assert.Equal(t, snapshottest.AdminPersonID, console.lastCall(t).person)
 	assert.Equal(t, true, shown.Data["available"])
-	providers := shown.Data["providers"].([]any)
-	require.Len(t, providers, 1)
-	assert.Equal(t, map[string]any{"name": "AWS Bedrock", "region": "eu-west-1", "status": "degraded", "availability_last_hour": 93.5, "p50_ms": float64(840), "checked_at": "2026-11-20T09:30:00Z", "models": float64(12)}, providers[0])
+	assert.Equal(t, map[string]any{"status": "degraded", "availability": 96.5, "p50_ms": float64(1000), "checked_at": "2026-11-20T09:31:00Z"}, shown.Data["gateway"],
+		"one provider degraded: the Gateway is; the means of the providers with figures; the latest check")
+	assert.NotContains(t, shown.Data, "providers")
+	for _, provider := range []string{"AWS Bedrock", "OpenAI", "Anthropic", "eu-west-1"} {
+		assert.NotContains(t, shown.raw, provider, "no provider is named to the customer")
+	}
 	assert.Equal(t, "scheduled", shown.Data["maintenance"].(map[string]any)["status"])
 
 	console.on("GET /internal/v1/status", http.StatusInternalServerError, `{}`)
@@ -392,7 +400,13 @@ func TestTheModelSquareShowsAPersonOnlyTheirModelsWithTheConsolesPrices(t *testi
 		models := body["data"].([]any)
 		for _, entry := range models {
 			item := entry.(map[string]any)
-			names = append(names, item["owner_by"].(string)+"/"+item["model_name"].(string))
+			assert.Empty(t, item["owner_by"], "no provider is named")
+			assert.Empty(t, item["vendor_id"], "no provider is named")
+			names = append(names, item["model_name"].(string))
+		}
+		assert.Empty(t, body["vendors"], "no provider is named")
+		for _, provider := range []string{`"provider"`, "OpenAI", "Bedrock", "Acme LLM"} {
+			assert.NotContains(t, recorder.Body.String(), provider, "no provider is named")
 		}
 		return body["essera"].(map[string]any), names, models
 	}
@@ -414,8 +428,8 @@ func TestTheModelSquareShowsAPersonOnlyTheirModelsWithTheConsolesPrices(t *testi
 		}
 	}
 	assert.Zero(t, console.callCount(), "a guest's list never asks the Console")
-	assert.ElementsMatch(t, []string{"OpenAI/gpt-4o", "Amazon Bedrock/claude-sonnet", "Amazon Bedrock/gpt-4o", "Acme LLM/acme-1"}, names,
-		"a guest: the whole active catalog, without the model disabled in it (gpt-old)")
+	assert.ElementsMatch(t, []string{"gpt-4o", "claude-sonnet", "acme-1"}, names,
+		"a guest: the whole active catalog, without the model disabled in it (gpt-old), and gpt-4o once though two providers offer it")
 	for _, entry := range models {
 		assert.NotContains(t, entry, "essera_prices", "a guest sees no prices")
 		assert.NotContains(t, entry, "essera_metrics", "a guest sees no metrics")
@@ -429,12 +443,12 @@ func TestTheModelSquareShowsAPersonOnlyTheirModelsWithTheConsolesPrices(t *testi
 	assert.NotContains(t, first, "sampling_exclusive")
 
 	_, names, _ = pricing(users[snapshottest.AdminSub])
-	assert.ElementsMatch(t, []string{"OpenAI/gpt-4o", "Amazon Bedrock/claude-sonnet"}, names,
+	assert.ElementsMatch(t, []string{"gpt-4o", "claude-sonnet"}, names,
 		"an admin: the customer's entitlements only; Bedrock's gpt-4o and Acme are not entitled, gpt-old is disabled")
 
 	signedIn, names, models := pricing(users[snapshottest.UserSub])
 	assert.Equal(t, map[string]any{"signed_in": true, "prices_available": true, "metrics_available": true}, signedIn)
-	assert.Equal(t, []string{"OpenAI/gpt-4o"}, names, "a user: their own limits within the customer's")
+	assert.Equal(t, []string{"gpt-4o"}, names, "a user: their own limits within the customer's")
 	assert.Equal(t, snapshottest.UserPersonID, console.lastCall(t).person)
 	prices := models[0].(map[string]any)["essera_prices"].([]any)
 	require.Len(t, prices, 2)
@@ -456,7 +470,7 @@ func TestTheModelSquareShowsAPersonOnlyTheirModelsWithTheConsolesPrices(t *testi
 	console.server.Close()
 	down, names, models := pricing(users[snapshottest.UserSub])
 	assert.Equal(t, map[string]any{"signed_in": true, "prices_available": false, "metrics_available": false}, down)
-	assert.Equal(t, []string{"OpenAI/gpt-4o"}, names, "the list stays when the Console is down")
+	assert.Equal(t, []string{"gpt-4o"}, names, "the list stays when the Console is down")
 	assert.NotContains(t, models[0], "essera_metrics", "no old or zero figures while the Console is down")
 }
 

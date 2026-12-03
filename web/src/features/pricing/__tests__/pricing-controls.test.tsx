@@ -304,6 +304,37 @@ describe('pricing controls', () => {
     ).toBeVisible()
   })
 
+  it('names no provider in the filters on a managed gateway', () => {
+    const model: PricingModel = {
+      id: 1,
+      model_name: 'amazon.nova-lite-v1:0',
+      quota_type: 0,
+      model_ratio: 1,
+      completion_ratio: 1,
+      enable_groups: [],
+      tags: 'text',
+      essera: {
+        signedIn: false,
+        pricesAvailable: false,
+        displayName: 'Nova Lite',
+        modelType: 'text',
+        prices: [],
+      },
+    }
+    render(
+      <PricingSidebar
+        {...toolbarProps()}
+        vendors={[{ id: 1, name: 'AWS Bedrock' }]}
+        tags={['text']}
+        models={[model]}
+      />
+    )
+
+    expect(screen.queryByText('All Vendors')).toBeNull()
+    expect(screen.queryByText('AWS Bedrock')).toBeNull()
+    expect(screen.getByText('Refine models by type.')).toBeVisible()
+  })
+
   it('changes the token unit and keeps the selected unit pressed when clicked again', async () => {
     const props = toolbarProps()
     const user = userEvent.setup()

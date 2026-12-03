@@ -266,7 +266,7 @@ export const PricingSidebar = memo(function PricingSidebar(
           <h2 className='text-foreground text-sm font-bold'>{t('Filter')}</h2>
           <p className='text-muted-foreground mt-1 text-xs'>
             {managed
-              ? t('Refine models by provider, type, and tags.')
+              ? t('Refine models by type.')
               : t('Refine models by provider, group, type, and tags.')}
           </p>
         </div>
@@ -300,12 +300,15 @@ export const PricingSidebar = memo(function PricingSidebar(
             onChange={props.onGroupChange}
           />
         )}
-        <FilterSection
-          title={t('All Vendors')}
-          value={props.vendorFilter}
-          options={vendorOptions}
-          onChange={props.onVendorChange}
-        />
+        {/* Modified by Essera, 2026-12: a managed gateway names no provider. */}
+        {!managed && (
+          <FilterSection
+            title={t('All Vendors')}
+            value={props.vendorFilter}
+            options={vendorOptions}
+            onChange={props.onVendorChange}
+          />
+        )}
         <FilterSection
           title={managed ? t('Type') : t('Model Tags')}
           value={props.tagFilter}

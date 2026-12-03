@@ -397,7 +397,7 @@ func RemovePerson(ctx context.Context, adminID, personID string) error {
 // for PerQuantity units (1000000 tokens, 1 image, 1 second, 1 minute, 1 request). Cache reads and
 // writes, long-context tokens and input images have their own units.
 type Price struct {
-	Provider    string `json:"provider"`
+	Provider    string `json:"provider,omitempty"`
 	Model       string `json:"model"`
 	Unit        string `json:"unit"`
 	Amount      string `json:"amount"`
@@ -437,6 +437,52 @@ type Maintenance struct {
 type Status struct {
 	Providers   []ProviderStatus `json:"providers"`
 	Maintenance *Maintenance     `json:"maintenance"`
+}
+
+// GatewayStatus is how the Gateway is doing for the customer, without naming its providers:
+// Status is the providers' own when they all share it, else "degraded"; Availability and P50MS
+// are the means of the providers that have them; CheckedAt is the latest.
+type GatewayStatus struct {
+	Status       string     `json:"status"`
+	Availability *float64   `json:"availability"`
+	P50MS        *int64     `json:"p50_ms"`
+	CheckedAt    *time.Time `json:"checked_at"`
+}
+
+// Gateway sums the providers up; nil when the customer may use none.
+func (s *Status) Gateway() *GatewayStatus {
+	if len(s.Providers) == 0 {
+		return nil
+	}
+	overall := GatewayStatus{Status: s.Providers[0].Status}
+	var availability float64
+	var latency int64
+	var measured, timed int
+	for _, provider := range s.Providers {
+		if provider.Status != overall.Status {
+			overall.Status = "degraded"
+		}
+		if provider.AvailabilityLastHour != nil {
+			availability += *provider.AvailabilityLastHour
+			measured++
+		}
+		if provider.P50MS != nil {
+			latency += *provider.P50MS
+			timed++
+		}
+		if provider.CheckedAt != nil && (overall.CheckedAt == nil || provider.CheckedAt.After(*overall.CheckedAt)) {
+			overall.CheckedAt = provider.CheckedAt
+		}
+	}
+	if measured > 0 {
+		mean := availability / float64(measured)
+		overall.Availability = &mean
+	}
+	if timed > 0 {
+		mean := latency / int64(timed)
+		overall.P50MS = &mean
+	}
+	return &overall
 }
 
 func GetStatus(ctx context.Context, personID string) (*Status, error) {

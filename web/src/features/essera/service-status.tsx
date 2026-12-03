@@ -17,21 +17,21 @@ import { cn } from '@/lib/utils'
 
 import { getEsseraServiceStatus } from './api'
 import type {
+  EsseraGatewayState,
+  EsseraGatewayStatus,
   EsseraMaintenance,
-  EsseraProviderState,
-  EsseraProviderStatus,
 } from './types'
 
 const SERVICE_STATUS_QUERY_KEY = ['essera', 'status'] as const
 
-const STATE_VARIANT: Record<EsseraProviderState, StatusVariant> = {
+const STATE_VARIANT: Record<EsseraGatewayState, StatusVariant> = {
   operational: 'success',
   degraded: 'warning',
   down: 'danger',
   maintenance: 'info',
 }
 
-function stateLabel(t: TFunction, state: EsseraProviderState): string {
+function stateLabel(t: TFunction, state: EsseraGatewayState): string {
   switch (state) {
     case 'operational':
       return t('Operational')
@@ -80,25 +80,24 @@ function MaintenanceBanner(props: { maintenance: EsseraMaintenance }) {
   )
 }
 
-function ProviderRow(props: { provider: EsseraProviderStatus; last: boolean }) {
+function GatewayRow(props: { gateway: EsseraGatewayStatus }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const provider = props.provider
-  const variant = STATE_VARIANT[provider.status]
-  const checked = provider.checked_at
+  const gateway = props.gateway
+  const variant = STATE_VARIANT[gateway.status]
+  const checked = gateway.checked_at
     ? formatTimestampRelative(
-        Date.parse(provider.checked_at),
+        Date.parse(gateway.checked_at),
         'milliseconds',
         locale
       )
     : null
 
   return (
-    <li
-      className={cn(
-        'flex flex-col gap-1 px-4 py-2.5 sm:px-5',
-        !props.last && 'border-border/40 border-b'
-      )}
+    <div
+      role='group'
+      aria-label={t('AI Gateway')}
+      className='flex flex-col gap-1 px-4 py-2.5 sm:px-5'
     >
       <div className='flex items-center justify-between gap-2'>
         <div className='flex min-w-0 items-center gap-2.5'>
@@ -109,40 +108,39 @@ function ProviderRow(props: { provider: EsseraProviderStatus; last: boolean }) {
               dotColorMap[variant]
             )}
           />
-          <span className='truncate text-sm font-medium'>{provider.name}</span>
-          <span className='text-muted-foreground shrink-0 text-xs'>
-            {provider.region}
+          <span className='truncate text-sm font-medium'>
+            {t('AI Gateway')}
           </span>
         </div>
         <span
           className={cn('shrink-0 text-xs font-medium', textColorMap[variant])}
         >
-          {stateLabel(t, provider.status)}
+          {stateLabel(t, gateway.status)}
         </span>
       </div>
       <div className='text-muted-foreground flex flex-wrap gap-x-3 gap-y-0.5 pl-4.5 text-xs tabular-nums'>
         <span>
           {t('Availability')}:{' '}
-          {provider.availability_last_hour == null
+          {gateway.availability == null
             ? '-'
-            : `${formatNumber(provider.availability_last_hour, locale)}%`}
+            : `${formatNumber(gateway.availability, locale)}%`}
         </span>
         <span>
           {t('Latency')}:{' '}
-          {provider.p50_ms == null
+          {gateway.p50_ms == null
             ? '-'
-            : `${formatNumber(provider.p50_ms, locale)} ms`}
+            : `${formatNumber(gateway.p50_ms, locale)} ms`}
         </span>
         {checked && <span>{t('Checked {{when}}', { when: checked })}</span>}
       </div>
-    </li>
+    </div>
   )
 }
 
 /**
- * A managed gateway's Overview panel for the customer's admin: how each provider the customer
- * may use is doing, as the Console sees it, and any maintenance Essera announced. It replaces
- * new-api's Uptime Kuma panel there.
+ * A managed gateway's Overview panel for the customer's admin: how the Gateway is doing for
+ * the customer, as the Console sees it, without naming its providers, and any maintenance
+ * Essera announced. It replaces new-api's Uptime Kuma panel there.
  */
 export function ServiceStatusPanel() {
   const { t } = useTranslation()
@@ -155,10 +153,10 @@ export function ServiceStatusPanel() {
   })
   const status = query.data
   const unavailable = query.isError || status?.available === false
-  const providers = status?.available ? status.providers : []
+  const gateway = status?.available ? status.gateway : null
   const maintenance = status?.available ? status.maintenance : null
 
-  let emptyMessage = t('No providers available')
+  let emptyMessage = t('No models available')
   if (unavailable) emptyMessage = t('Status temporarily unavailable')
 
   return (
@@ -172,24 +170,16 @@ export function ServiceStatusPanel() {
         </span>
       }
       description={t(
-        'Provider health over the last hour, or the last day or week for an idle provider'
+        'Gateway health over the last hour, or the last day or week when idle'
       )}
       loading={query.isPending}
-      empty={unavailable || (providers.length === 0 && !maintenance)}
+      empty={unavailable || (!gateway && !maintenance)}
       emptyMessage={emptyMessage}
       height='h-40'
       contentClassName='p-0'
     >
       {maintenance && <MaintenanceBanner maintenance={maintenance} />}
-      <ul aria-label={t('Providers')}>
-        {providers.map((provider, index) => (
-          <ProviderRow
-            key={provider.name}
-            provider={provider}
-            last={index === providers.length - 1}
-          />
-        ))}
-      </ul>
+      {gateway && <GatewayRow gateway={gateway} />}
     </PanelWrapper>
   )
 }

@@ -15,21 +15,21 @@ export type EsseraAccount = {
   units?: Record<string, number> | null
 }
 
-export type EsseraProviderState =
+export type EsseraGatewayState =
   | 'operational'
   | 'degraded'
   | 'down'
   | 'maintenance'
 
-/** How one provider the customer may use is doing, as the Console reports it. */
-export type EsseraProviderStatus = {
-  name: string
-  region: string
-  status: EsseraProviderState
-  availability_last_hour: number | null
+/**
+ * How the Gateway is doing for the customer, summed up over the providers they may use without
+ * naming any: their means over the last hour, or the last day or week when they were idle.
+ */
+export type EsseraGatewayStatus = {
+  status: EsseraGatewayState
+  availability: number | null
   p50_ms: number | null
   checked_at: string | null
-  models: number
 }
 
 /** Gateway maintenance Essera announced in the Console. */
@@ -45,6 +45,6 @@ export type EsseraServiceStatus =
   | { available: false }
   | {
       available: true
-      providers: EsseraProviderStatus[]
+      gateway: EsseraGatewayStatus | null
       maintenance: EsseraMaintenance | null
     }
