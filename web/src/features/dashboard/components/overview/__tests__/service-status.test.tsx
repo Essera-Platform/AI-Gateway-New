@@ -12,7 +12,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -25,17 +24,12 @@ import { OverviewDashboard } from '../overview-dashboard'
 
 const STATUS = {
   available: true,
-  providers: [
-    {
-      name: 'AWS Bedrock',
-      region: 'eu-west-1',
-      status: 'degraded',
-      availability_last_hour: 93.5,
-      p50_ms: 840,
-      checked_at: new Date().toISOString(),
-      models: 12,
-    },
-  ],
+  gateway: {
+    status: 'degraded',
+    availability: 93.5,
+    p50_ms: 840,
+    checked_at: new Date().toISOString(),
+  },
   maintenance: {
     status: 'scheduled',
     message: 'Gateway upgrade',
@@ -125,17 +119,15 @@ async function renderOverview() {
 }
 
 describe('managed overview service status', () => {
-  it('shows the admin each provider with its state, numbers and the announced maintenance', async () => {
+  it('shows the admin the Gateway as a whole, naming no provider, and the announced maintenance', async () => {
     await renderOverview()
 
-    const providers = await screen.findByRole('list', { name: 'Providers' })
-    const row = within(providers).getByRole('listitem')
-    expect(row).toHaveTextContent('AWS Bedrock')
-    expect(row).toHaveTextContent('eu-west-1')
+    const row = await screen.findByRole('group', { name: 'AI Gateway' })
     expect(row).toHaveTextContent('Degraded')
     expect(row).toHaveTextContent('93.5%')
     expect(row).toHaveTextContent('840 ms')
     expect(row).toHaveTextContent(/Checked .*now|Checked .*second/)
+    expect(screen.queryByRole('list', { name: 'Providers' })).toBeNull()
     expect(screen.getByText('Service status')).toBeInTheDocument()
     const banner = screen.getByRole('alert')
     expect(banner).toHaveTextContent('Maintenance scheduled')
@@ -166,7 +158,7 @@ describe('managed overview service status', () => {
     expect(
       await screen.findByText('Status temporarily unavailable')
     ).toBeInTheDocument()
-    expect(screen.queryByRole('list', { name: 'Providers' })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'AI Gateway' })).toBeNull()
   })
 
   it('says the status is temporarily unavailable when the request fails', async () => {

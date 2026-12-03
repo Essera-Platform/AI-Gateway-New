@@ -255,9 +255,11 @@ export function Pricing() {
                     value={searchInput}
                     onChange={setSearchInput}
                     onClear={clearSearch}
-                    placeholder={t(
-                      'Search model name, provider, endpoint, or tag...'
-                    )}
+                    placeholder={
+                      managed
+                        ? t('Search model name...')
+                        : t('Search model name, provider, endpoint, or tag...')
+                    }
                     className='w-full'
                   />
                 }

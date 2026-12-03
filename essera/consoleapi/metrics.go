@@ -10,7 +10,7 @@ import (
 // from every customer's requests and its own probes: platform-wide, no customer's data. A
 // figure without data is nil.
 type ModelMetric struct {
-	Provider           string     `json:"provider"`
+	Provider           string     `json:"provider,omitempty"`
 	Model              string     `json:"model"`
 	Availability24h    *float64   `json:"availability_24h"`
 	P50TTFTMs          *int64     `json:"p50_ttft_ms"`

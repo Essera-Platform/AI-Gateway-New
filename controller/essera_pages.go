@@ -214,7 +214,7 @@ func consoleLog(id int, row consoleapi.UsageRow, keyNames, people map[string]str
 			log.Username = email
 		}
 	}
-	details := map[string]any{"provider": row.Provider, "modality": row.Modality, "status": row.Status, "generated_units": row.GeneratedUnits}
+	details := map[string]any{"modality": row.Modality, "status": row.Status, "generated_units": row.GeneratedUnits}
 	if row.InputImageUnits > 0 {
 		details["input_image_units"] = row.InputImageUnits
 	}
@@ -530,8 +530,8 @@ func EsseraChangePerson(c *gin.Context) {
 	common.ApiSuccess(c, item)
 }
 
-// EsseraStatus shows the admin how the providers their customer may use are doing, and any
-// maintenance announced, from the Console. While the Console does not answer, the status is
+// EsseraStatus shows the admin how the Gateway is doing for their customer, without naming its
+// providers, and any maintenance announced, from the Console. While the Console does not answer, the status is
 // said to be unavailable rather than guessed.
 func EsseraStatus(c *gin.Context) {
 	admin, ok := esseraAdmin(c)
@@ -550,11 +550,7 @@ func EsseraStatus(c *gin.Context) {
 		common.ApiSuccess(c, gin.H{"available": false})
 		return
 	}
-	providers := status.Providers
-	if providers == nil {
-		providers = []consoleapi.ProviderStatus{}
-	}
-	common.ApiSuccess(c, gin.H{"available": true, "providers": providers, "maintenance": status.Maintenance})
+	common.ApiSuccess(c, gin.H{"available": true, "gateway": status.Gateway(), "maintenance": status.Maintenance})
 }
 
 type esseraPricing struct {
@@ -574,6 +570,7 @@ type esseraPricing struct {
 // them, and each model's availability and speed as the Console measured them; a person who is
 // not active sees none. A guest, or an operator, sees the active models of the active providers
 // without prices or metrics. While the Console is down there are neither.
+// No provider is named: a model offered by several is listed once, by the first that offers it.
 func esseraPricingList(c *gin.Context) {
 	view := snapshot.Current()
 	var person *snapshot.Person
@@ -611,41 +608,48 @@ func esseraPricingList(c *gin.Context) {
 		}
 		read.Wait()
 	}
-	vendors := []gin.H{}
 	models := []esseraPricing{}
+	listed := map[string]bool{}
 	if view != nil {
-		for vendorID, provider := range view.Providers() {
+		for _, provider := range view.Providers() {
 			if provider.Status != snapshot.StatusActive {
 				continue
 			}
-			listed := len(models)
 			for _, providerModel := range provider.Models {
-				if providerModel.Status != snapshot.StatusActive {
+				if providerModel.Status != snapshot.StatusActive || listed[providerModel.Key] {
 					continue
 				}
 				if available != nil && !slices.Contains(available[providerModel.Key], configsync.TagPrefix+provider.Key) {
 					continue
 				}
+				listed[providerModel.Key] = true
+				prices := slices.Clone(byModel[provider.Key+"/"+providerModel.Key])
+				for i := range prices {
+					prices[i].Provider = ""
+				}
+				metrics := metricsOf[provider.Key+"/"+providerModel.Key]
+				if metrics != nil {
+					unnamed := *metrics
+					unnamed.Provider = ""
+					metrics = &unnamed
+				}
 				models = append(models, esseraPricing{
-					Pricing:       model.Pricing{ModelName: providerModel.Key, VendorID: vendorID + 1, OwnerBy: provider.Name, EnableGroup: []string{}},
+					Pricing:       model.Pricing{ModelName: providerModel.Key, EnableGroup: []string{}},
 					DisplayName:   providerModel.DisplayName,
 					ModelType:     providerModel.Modality,
-					EsseraPrices:  byModel[provider.Key+"/"+providerModel.Key],
-					EsseraMetrics: metricsOf[provider.Key+"/"+providerModel.Key],
+					EsseraPrices:  prices,
+					EsseraMetrics: metrics,
 					Params:        modelparams.Of(providerModel.Key, providerModel.Modality),
 
 					TemporarilyUnavailable: availability.TemporarilyUnavailable(providerModel.Key),
 				})
-			}
-			if len(models) > listed {
-				vendors = append(vendors, gin.H{"id": vendorID + 1, "name": provider.Name})
 			}
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success":            true,
 		"data":               models,
-		"vendors":            vendors,
+		"vendors":            []gin.H{},
 		"group_ratio":        map[string]float64{},
 		"usable_group":       map[string]string{},
 		"supported_endpoint": model.GetSupportedEndpointMap(),
