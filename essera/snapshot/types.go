@@ -152,6 +152,9 @@ type Organization struct {
 	PartnerID    *string      `json:"partner_id"`
 	Status       string       `json:"status"`
 	Entitlements Entitlements `json:"entitlements"`
+	// Prepaid: its monthly spend limit is what the funds it paid in allow, so reaching it
+	// means the funds are used up.
+	Prepaid bool `json:"prepaid"`
 }
 
 type EndUser struct {
@@ -190,6 +193,15 @@ type Entitlements struct {
 
 type RatesCatalog struct {
 	Rates []Rate `json:"rates"`
+	// LongContext names the models whose prompt over a number of tokens is billed in the
+	// long-context units; absent from snapshots of an older Console.
+	LongContext []LongContext `json:"long_context"`
+}
+
+type LongContext struct {
+	ProviderKey string `json:"provider_key"`
+	ModelKey    string `json:"model_key"`
+	Above       int64  `json:"above"`
 }
 
 type Rate struct {

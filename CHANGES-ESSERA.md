@@ -24,7 +24,11 @@ When `ESSERA_MANAGED=true`, the Gateway is administered by the Essera Operations
   - partner, customer and end-user status;
   - approved and blocked countries;
   - models and providers;
-  - monthly request, token and spend limits, checked against the totals the Console publishes from its ledger (`usage.totals` on the configuration queue, kept in the database). Spend is the Console's figure only; the Gateway prices nothing. Requests and tokens are the Console's total plus what the Gateway counted from the totals' `as_of` on: a request is reserved when the relay takes it, so concurrent requests cannot all take the last one, and given back if it reaches no provider; tokens are added when it ends, whatever its outcome. Until totals arrive, limits use zero spend and the Gateway's own counts, and this is logged.
+  - monthly request, token and spend limits, checked against the totals the Console publishes from its ledger (`usage.totals` on the configuration queue, kept in the database). Spend follows authorize-then-settle, so requests in flight cannot together pass a spend limit:
+    - **Hold:** before a request is sent, the most it can cost is held against every level with a spend limit (`essera_spend_holds`, `limits.Authorize`): the prompt bound at the dearest price a prompt token can have, `max_tokens` of output (128,000 when none is named), the images asked for and the price per request, with the long-context prices once the prompt may pass the model's threshold (`essera/rating.Ceiling`), over the dearest provider that may serve the model. The hold is written first and the limit checked after, so of requests racing for the last of a limit at most one passes on any node. A hold no one released expires after 30 minutes.
+    - **Settle:** when the request ends, what it came to (`essera/rating.Billable`, the Console's rules; the shared vectors in `essera/rating/testdata/pricing-vectors.json` pin both) is counted in `essera_local_use.spend_micros` and the hold released. The Console's figure replaces the Gateway's estimates it covers; estimates from the 10 seconds before its `as_of` still count, since a usage event takes a moment to reach the Console.
+    - **Refusal:** a hold that does not fit is refused with 429 and, when a shorter answer would fit, the `max_tokens` that would. A prepaid account (the snapshot's `prepaid`, whose spend limit is what its funds allow) reads `essera_funds_exhausted`, any other `essera_quota_exceeded`.
+    - **Every kind of request holds** (`usage.asked`): text for its prompt and `max_tokens`; embeddings for the prompt and each input as the image or text it is; rerank for the search units of its documents, a token counted for every byte; an image edit for the images asked for; a video or audio embedding task for the seconds up to `end_sec`, or the four hours a task can take (the media's own length is not trusted), kept for up to 12 hours until `usage.TaskEnded` counts what the task came to and releases it (`limits.SettleHold`); a Realtime session one stretch of 10,000 tokens of each kind at a time, held again by `usage.Progress` at each of Bedrock's usage reports, and ended with an `error` event once another stretch cannot be held (`relay/channel/aws/essera_sonic.go`).
 - **Snapshot entitlements:** each account level publishes countries, providers, models, monthly request, token and spend limits, currency and billing cycle; a child narrows its parent. A field the Gateway does not read is ignored, so a snapshot from an older Console that still carries the account's pricing plan applies as before.
 - **`essera/providerlimits`:** applies each provider's settings from the snapshot to every attempt:
   - the rate limit in requests per minute, counted across nodes in the database, with 429 `essera_provider_rate_limited` past it;
@@ -150,7 +154,8 @@ The fork runs on PostgreSQL only. The Essera tables are:
 - `essera_config_versions`
 - `essera_usage_outbox`
 - `essera_console_totals` (the Console's latest usage totals per subject and month)
-- `essera_local_use` (requests and tokens per subject and second since the Console's totals; `essera_usage_counters` is dropped)
+- `essera_local_use` (requests, tokens and estimated spend in millionths per subject and second since the Console's totals; `essera_usage_counters` is dropped)
+- `essera_spend_holds` (the most each request in flight can cost, per subject with a spend limit)
 - `essera_provider_minutes`
 - `essera_request_stats`
 - `essera_provider_errors`

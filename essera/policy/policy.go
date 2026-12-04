@@ -4,6 +4,7 @@
 package policy
 
 import (
+	"github.com/shopspring/decimal"
 	"net/http"
 	"slices"
 	"strconv"
@@ -39,6 +40,9 @@ type Request struct {
 	Headers       map[string]string
 	Reserved      bool      // counted against the request quotas, once it went to relay
 	ReservedAt    time.Time // when, so an unserved request gives back that count
+	Held          bool      // the most it can cost is held against the spend limits
+	HeldAmount    decimal.Decimal
+	HeldAt        time.Time // when the hold was last made, added to or kept
 }
 
 // Evaluate applies the policy to an authenticated caller.
@@ -64,7 +68,8 @@ func Evaluate(caller *auth.Caller, endUserID, country string, now time.Time) (*R
 		return nil, &Denial{Status: http.StatusServiceUnavailable, Code: "essera_unavailable", Reason: "unavailable", Message: "The gateway cannot check this account's limits right now."}
 	}
 	if exceeded != "" {
-		return nil, &Denial{Status: http.StatusTooManyRequests, Code: "essera_quota_exceeded", Reason: "quota", Message: "This account has reached its monthly " + exceeded + " limit."}
+		code, message := limits.Refusal(exceeded)
+		return nil, &Denial{Status: http.StatusTooManyRequests, Code: code, Reason: "quota", Message: message}
 	}
 	request.AllowedModels = allowedModels(view, effective)
 	return request, nil
@@ -121,9 +126,9 @@ func statuses(caller *auth.Caller, endUserID string, request *Request) *Denial {
 func subjects(caller *auth.Caller, endUser *snapshot.EndUser) []limits.Subject {
 	var all []limits.Subject
 	if caller.Partner != nil {
-		all = append(all, limits.Subject{Scope: "partner", ID: caller.Partner.ID, Limits: caller.Partner.Entitlements})
+		all = append(all, limits.Subject{Scope: "partner", ID: caller.Partner.ID, Limits: caller.Partner.Entitlements, Prepaid: caller.Partner.Prepaid})
 	}
-	all = append(all, limits.Subject{Scope: "customer", ID: caller.Customer.ID, Limits: caller.Customer.Entitlements})
+	all = append(all, limits.Subject{Scope: "customer", ID: caller.Customer.ID, Limits: caller.Customer.Entitlements, Prepaid: caller.Customer.Prepaid})
 	if caller.Credential != nil {
 		all = append(all, limits.Subject{Scope: "credential", ID: caller.CredentialRef, Limits: caller.Credential.Limits})
 	}

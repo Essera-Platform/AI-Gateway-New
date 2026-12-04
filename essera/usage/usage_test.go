@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"fmt"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/essera/auth"
@@ -19,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -50,7 +52,7 @@ func serve(t *testing.T, endUser string) served {
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	c.Request.Header.Set("X-Essera-Correlation-Id", "corr-1")
 	c.Set(usage.ContextKey, request)
-	require.Nil(t, usage.Reserve(c), "the relay reserves the request before its first attempt")
+	require.Nil(t, usage.Reserve(c, nil), "the relay reserves the request before its first attempt")
 	c.Set(common.RequestIdKey, "req-1")
 	c.Set(common.UpstreamRequestIdKey, "chatcmpl-9")
 	common.SetContextKey(c, constant.ContextKeyConsumeLog, &model.RecordConsumeLogParams{PromptTokens: 1_000_000, CompletionTokens: 500_000})
@@ -232,11 +234,89 @@ func TestTheLastRequestOfAQuotaGoesToOneRequestAndAnUnservedOneGivesItBack(t *te
 	}
 	second, third := admitted(), admitted() // both pass the policy while one unit is left
 
-	require.Nil(t, usage.Reserve(second))
-	refused := usage.Reserve(third)
+	require.Nil(t, usage.Reserve(second, nil))
+	refused := usage.Reserve(third, nil)
 	require.NotNil(t, refused, "only one of them gets the last unit")
 	assert.Equal(t, http.StatusTooManyRequests, refused.StatusCode)
 
 	usage.Finished(second, &relaycommon.RelayInfo{}, nil) // it reached no provider
-	assert.Nil(t, usage.Reserve(third), "the unserved request gave its unit back")
+	assert.Nil(t, usage.Reserve(third, nil), "the unserved request gave its unit back")
+}
+
+// Added by Essera, 2026-12: the most a request can cost is held before it is sent.
+func asking(t *testing.T, s served, id string, maxTokens *uint) (*gin.Context, *relaycommon.RelayInfo) {
+	t.Helper()
+	request, denial := policy.Evaluate(s.request.Caller, "", "US", time.Now())
+	require.Nil(t, denial)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	c.Set(usage.ContextKey, request)
+	c.Set(common.RequestIdKey, id)
+	info := &relaycommon.RelayInfo{
+		StartTime: time.Now(), OriginModelName: "gpt-4o", RelayMode: relayconstant.RelayModeChatCompletions,
+		ChannelMeta: s.info.ChannelMeta, Request: &dto.GeneralOpenAIRequest{Model: "gpt-4o", MaxTokens: maxTokens},
+	}
+	info.SetEstimatePromptTokens(1000)
+	return c, info
+}
+
+func heldMicros(t *testing.T) int64 {
+	t.Helper()
+	var micros int64
+	require.NoError(t, model.DB.Model(&records.SpendHold{}).Select("COALESCE(SUM(amount_micros), 0)").Scan(&micros).Error)
+	return micros
+}
+
+func TestARequestIsHeldForTheMostItCanCostAndSettledForWhatItCameTo(t *testing.T) {
+	s := serve(t, "")
+	thousand := uint(1000)
+
+	c, info := asking(t, s, "req-held", &thousand)
+	require.Nil(t, usage.Reserve(c, info))
+	// 1,506 prompt tokens at the partner's 2.40 per 1M (a fifth over the cost of 2.00), and
+	// 1,000 output tokens at the customer's 12.00 per 1M.
+	assert.Equal(t, int64(3_615+12_000), heldMicros(t))
+
+	common.SetContextKey(c, constant.ContextKeyConsumeLog, &model.RecordConsumeLogParams{PromptTokens: 1000, CompletionTokens: 200})
+	usage.Finished(c, info, nil)
+	assert.Zero(t, heldMicros(t), "the hold ends with the request")
+	var spent int64
+	require.NoError(t, model.DB.Model(&records.LocalUse{}).Where("scope = ?", "customer").Select("COALESCE(SUM(spend_micros), 0)").Scan(&spent).Error)
+	assert.Equal(t, int64(2_400+2_400), spent, "what it came to: 1,000 in and 200 out")
+
+	open, openInfo := asking(t, s, "req-open", nil)
+	require.Nil(t, usage.Reserve(open, openInfo))
+	assert.Equal(t, int64(3_615+1_536_000), heldMicros(t), "no max_tokens: held for the longest answer a model writes")
+	usage.Finished(open, &relaycommon.RelayInfo{}, nil) // it reached no provider
+	assert.Zero(t, heldMicros(t))
+}
+
+func TestARequestThatCannotBeCoveredIsRefusedAndToldWhatWouldFit(t *testing.T) {
+	s := serve(t, "")
+	t.Setenv("ESSERA_ENVIRONMENT", "test")
+	publishSpend(t, s.request.Caller, "49.99")
+	thousand, few := uint(1000), uint(500)
+
+	c, info := asking(t, s, "req-big", &thousand)
+	refused := usage.Reserve(c, info)
+	require.NotNil(t, refused, "0.01 of the 50.00 limit is left; the request may cost 0.015615")
+	assert.Equal(t, http.StatusTooManyRequests, refused.StatusCode)
+	assert.Equal(t, types.ErrorCode("essera_quota_exceeded"), refused.GetErrorCode())
+	assert.Equal(t, "This request may cost up to 0.02 USD, more than is left of this account's monthly spend limit. Set max_tokens to 532 or less to send it.", refused.Error())
+	assert.Zero(t, heldMicros(t))
+	requests, _ := counted(t, "customer", snapshottest.CustomerID)
+	assert.Equal(t, int64(1), requests, "the refused request gave its count back; only serve()'s is left")
+
+	small, smallInfo := asking(t, s, "req-small", &few)
+	assert.Nil(t, usage.Reserve(small, smallInfo), "500 output tokens fit")
+}
+
+// publishSpend delivers the Console's figure of what the caller's customer spent this month.
+func publishSpend(t *testing.T, caller *auth.Caller, spent string) {
+	t.Helper()
+	now := time.Now()
+	body := fmt.Sprintf(`{"environment": "test", "month": %q, "timezone": "UTC", "as_of": %q, "subjects": [
+		{"scope": "customer", "id": %q, "requests": 1, "tokens": 1, "spend": {"USD": %q}}]}`,
+		limits.Month(caller.View, now), now.UTC().Format(time.RFC3339Nano), caller.Customer.ID, spent)
+	require.NoError(t, limits.ApplyTotals([]byte(body)))
 }
