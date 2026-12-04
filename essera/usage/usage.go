@@ -563,6 +563,8 @@ func hold(c *gin.Context, request *policy.Request, info *relaycommon.RelayInfo, 
 	}
 	ask, ok := asked(c, info)
 	if !ok {
+		// Every kind a managed gateway serves is bounded in asked; one that is not must not pass unseen.
+		common.SysError(common.LogText("essera: no hold for %s: a %T is not bounded", c.Request.URL.Path, info.Request))
 		return nil
 	}
 	most := ceiling(request, info.OriginModelName, ask, at)
