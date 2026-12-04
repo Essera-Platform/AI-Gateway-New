@@ -57,6 +57,8 @@ info:
     - **Monthly limits** on requests, tokens and spend are set by Essera for your account, and may be set for each
       user and key as well. A request past a limit is refused with 429 `essera_quota_exceeded` until the next month
       of your billing cycle starts.
+    - A **prepaid** account spends from the funds it paid in. Once they are used up, requests are refused with 429
+      `essera_funds_exhausted` until a new payment arrives.
     - A request is counted when the Gateway takes it, and given back if it reaches no model. Its tokens are counted
       when it ends. Cached prompt tokens, read or written, count as prompt tokens.
     - **Prices** per model are on the **Model Square**. Your **Usage Logs** and **Dashboard** show every request, its
@@ -84,6 +86,7 @@ info:
     | 404 | `essera_not_available` | The endpoint is not offered on the Essera Gateway. |
     | 413 | `read_request_body_failed` | The request body is larger than the Gateway accepts. |
     | 429 | `essera_quota_exceeded` | Your account has reached its monthly requests, tokens or spend limit. |
+    | 429 | `essera_funds_exhausted` | Your account is prepaid and its funds are used up; top up to continue. |
     | 429 | `essera_provider_rate_limited` | The model's request rate per minute is reached; retry in a minute. |
     | 429 | `rate_limit_exceeded`, `quota_exceeded` | The model provider throttled the request; retry later. |
     | 503 | `essera_maintenance` | The Gateway is in maintenance. `Retry-After` says when to retry, when the end is known. |

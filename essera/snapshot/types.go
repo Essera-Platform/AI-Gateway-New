@@ -152,6 +152,9 @@ type Organization struct {
 	PartnerID    *string      `json:"partner_id"`
 	Status       string       `json:"status"`
 	Entitlements Entitlements `json:"entitlements"`
+	// Prepaid: its monthly spend limit is what the funds it paid in allow, so reaching it
+	// means the funds are used up.
+	Prepaid bool `json:"prepaid"`
 }
 
 type EndUser struct {

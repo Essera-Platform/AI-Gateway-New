@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/essera/limits"
 	"github.com/QuantumNous/new-api/essera/metering"
 	"github.com/QuantumNous/new-api/essera/policy"
+	"github.com/QuantumNous/new-api/essera/rating"
 	"github.com/QuantumNous/new-api/essera/records"
 	"github.com/QuantumNous/new-api/essera/stats"
 	"github.com/QuantumNous/new-api/model"
@@ -24,6 +25,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm/clause"
 )
 
@@ -87,7 +89,7 @@ func Finished(c *gin.Context, info *relaycommon.RelayInfo, apiErr *types.NewAPIE
 		return
 	}
 	if info == nil || info.ChannelMeta == nil || info.ChannelId == 0 {
-		if apiErr == nil || apiErr.GetErrorCode() != types.ErrorCode("essera_quota_exceeded") {
+		if apiErr == nil || (apiErr.GetErrorCode() != types.ErrorCode("essera_quota_exceeded") && apiErr.GetErrorCode() != types.ErrorCode("essera_funds_exhausted")) {
 			stats.Denial(now, "model", statusOf(apiErr))
 		}
 		release(request)
@@ -105,7 +107,7 @@ func Finished(c *gin.Context, info *relaycommon.RelayInfo, apiErr *types.NewAPIE
 	if err := enqueue(event); err != nil {
 		common.SysError(common.LogText("essera: queueing usage event %s: %s", event.EventID, err.Error()))
 	}
-	if err := limits.Add(request.Subjects, request.Month, now, event.tokens()); err != nil {
+	if err := limits.Add(request.Subjects, request.Month, now, event.tokens(), estimate(request, event)); err != nil {
 		common.SysError(common.LogText("essera: counting usage of %s: %s", request.Caller.CredentialRef, err.Error()))
 	}
 }
@@ -168,6 +170,45 @@ func build(c *gin.Context, request *policy.Request, info *relaycommon.RelayInfo,
 }
 
 // tokens is every token of the request, cached or not, as the monthly token limit counts them.
+// estimate is what the request comes to in the account's currency, as essera/rating prices it
+// until the Console's figure arrives.
+func estimate(request *policy.Request, event Event) decimal.Decimal {
+	view := request.Caller.View
+	if view == nil || view.Snapshot == nil || view.Snapshot.Rates == nil {
+		return decimal.Zero
+	}
+	partner := ""
+	if request.Caller.Partner != nil {
+		partner = request.Caller.Partner.ID
+	}
+	buyers := rating.Buyers(request.Caller.Customer.ID, partner, request.EndUserID)
+	return rating.Billable(view.Snapshot.Rates.Rates, event.Provider, event.Model, buyers, event.TS, event.units(), request.Currency)
+}
+
+// units are what the request measured, by the Console's unit names (usage/units.py MEASURED).
+func (e Event) units() map[string]int64 {
+	units := map[string]int64{
+		"input_tokens":          e.InputUnits,
+		"cache_read_tokens":     e.CacheReadUnits,
+		"cache_write_tokens":    e.CacheWriteUnits,
+		"cache_write_1h_tokens": e.CacheWrite1hUnits,
+		"output_tokens":         e.OutputUnits,
+		"input_images":          e.InputImageUnits,
+		"speech_input_tokens":   e.SpeechInputUnits,
+		"speech_output_tokens":  e.SpeechOutputUnits,
+		"input_texts":           e.InputTextUnits,
+		"input_video_seconds":   e.InputVideoSeconds,
+		"input_audio_seconds":   e.InputAudioSeconds,
+	}
+	if unit, ok := generatedUnit[e.Modality]; ok {
+		units[unit] = e.GeneratedUnits
+	}
+	return units
+}
+
+// generatedUnit is the unit a modality's generated output is billed in (pricing.GENERATED_UNIT).
+var generatedUnit = map[string]string{"image": "images", "video": "video_seconds", "audio": "audio_minutes", "rerank": "search_units"}
+
 func (e Event) tokens() int64 {
 	return e.InputUnits + e.CacheReadUnits + e.CacheWriteUnits + e.CacheWrite1hUnits + e.OutputUnits + e.SpeechInputUnits + e.SpeechOutputUnits
 }
@@ -306,7 +347,8 @@ func Reserve(c *gin.Context) *types.NewAPIError {
 	}
 	if exceeded != "" {
 		stats.Denial(time.Now(), "quota", http.StatusTooManyRequests)
-		return types.NewErrorWithStatusCode(errors.New("This account has reached its monthly "+exceeded+" limit."), types.ErrorCode("essera_quota_exceeded"), http.StatusTooManyRequests, types.ErrOptionWithSkipRetry())
+		code, message := limits.Refusal(exceeded)
+		return types.NewErrorWithStatusCode(errors.New(message), types.ErrorCode(code), http.StatusTooManyRequests, types.ErrOptionWithSkipRetry())
 	}
 	request.Reserved, request.ReservedAt = true, at
 	return nil

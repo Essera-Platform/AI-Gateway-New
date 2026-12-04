@@ -1,7 +1,8 @@
 // Package limits checks partners', customers', credentials' and end users' monthly request,
 // token and spend limits (M05-C03) against what the Console published they used this month
-// (usage.totals), plus the requests and tokens this Gateway counted since. The Console is the
-// only place that rates usage: the Gateway computes no money, and spend is the Console's figure.
+// (usage.totals), plus the requests, tokens and estimated spend this Gateway counted since. The
+// Console is the only place that rates usage: its figure replaces the Gateway's estimate
+// (essera/rating) as soon as it covers the same seconds.
 package limits
 
 import (
@@ -23,6 +24,8 @@ type Subject struct {
 	Scope  string // partner, customer, credential, end_user
 	ID     string
 	Limits snapshot.Entitlements
+	// Prepaid: the spend limit is the funds paid in, so reaching it reads "funds".
+	Prepaid bool
 }
 
 // Month is the calendar month in the platform's timezone, as the Console counts it.
@@ -38,8 +41,8 @@ type Used struct {
 	Spend    map[string]decimal.Decimal
 }
 
-// Exceeded names the first limit a subject has already reached: "requests", "tokens" or
-// "spend"; "" when none is.
+// Exceeded names the first limit a subject has already reached: "requests", "tokens",
+// "spend", or "funds" for the spend limit of a prepaid subject; "" when none is.
 func Exceeded(subjects []Subject, month, currency string) (string, error) {
 	var watermark *time.Time
 	for _, subject := range subjects {
@@ -54,7 +57,7 @@ func Exceeded(subjects []Subject, month, currency string) (string, error) {
 			}
 			watermark = &published
 		}
-		used, err := usedSince(subject, month, *watermark)
+		used, err := usedSince(subject, month, *watermark, currency)
 		if err != nil {
 			return "", err
 		}
@@ -64,6 +67,9 @@ func Exceeded(subjects []Subject, month, currency string) (string, error) {
 		case limits.MonthlyTokenQuota != nil && used.Tokens >= *limits.MonthlyTokenQuota:
 			return "tokens", nil
 		case limits.MonthlySpendLimit != nil && used.Spend[currency].GreaterThanOrEqual(*limits.MonthlySpendLimit):
+			if subject.Prepaid {
+				return "funds", nil
+			}
 			return "spend", nil
 		}
 	}
@@ -89,7 +95,7 @@ func monthWatermark(month string) (time.Time, error) {
 	return newest.AsOf.UTC(), nil
 }
 
-func usedSince(subject Subject, month string, watermark time.Time) (Used, error) {
+func usedSince(subject Subject, month string, watermark time.Time, currency string) (Used, error) {
 	used := Used{Spend: map[string]decimal.Decimal{}}
 	var total records.ConsoleTotal
 	err := model.DB.Where("scope = ? AND subject = ? AND month = ?", subject.Scope, subject.ID, month).First(&total).Error
@@ -111,13 +117,16 @@ func usedSince(subject Subject, month string, watermark time.Time) (Used, error)
 			used.Spend[currency] = value
 		}
 	}
-	var local struct{ Requests, Tokens int64 }
+	var local struct{ Requests, Tokens, SpendMicros int64 }
 	err = model.DB.Model(&records.LocalUse{}).
-		Select("COALESCE(SUM(requests), 0) AS requests, COALESCE(SUM(tokens), 0) AS tokens").
+		Select("COALESCE(SUM(requests), 0) AS requests, COALESCE(SUM(tokens), 0) AS tokens, COALESCE(SUM(spend_micros), 0) AS spend_micros").
 		Where("scope = ? AND subject = ? AND month = ? AND at >= ?", subject.Scope, subject.ID, month, watermark).
 		Scan(&local).Error
 	used.Requests += local.Requests
 	used.Tokens += local.Tokens
+	if currency != "" && local.SpendMicros != 0 {
+		used.Spend[currency] = used.Spend[currency].Add(decimal.New(local.SpendMicros, -6))
+	}
 	return used, err
 }
 
@@ -143,7 +152,7 @@ func Reserve(subjects []Subject, month string, at time.Time) (string, error) {
 			}
 			watermark = &published
 		}
-		used, err := usedSince(subject, month, *watermark)
+		used, err := usedSince(subject, month, *watermark, "")
 		if err != nil {
 			return "", errors.Join(err, Release(reserved, month, at))
 		}
@@ -168,14 +177,20 @@ func Release(subjects []Subject, month string, at time.Time) error {
 }
 
 // Add counts the tokens of a request that finished at `at`, whatever its outcome, as the
-// Console counts every request.
-func Add(subjects []Subject, month string, at time.Time, tokens int64) error {
-	if tokens == 0 {
-		return nil
-	}
+// Console counts every request, and what essera/rating estimates it costs in the account's
+// currency, so a spend limit holds until the Console's next figure replaces the estimate.
+func Add(subjects []Subject, month string, at time.Time, tokens int64, spend decimal.Decimal) error {
+	micros := spend.Shift(6).Ceil().IntPart()
 	for _, subject := range subjects {
-		if err := count(subject, month, at, "tokens", tokens); err != nil {
-			return err
+		if tokens != 0 {
+			if err := count(subject, month, at, "tokens", tokens); err != nil {
+				return err
+			}
+		}
+		if micros > 0 {
+			if err := count(subject, month, at, "spend_micros", micros); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -190,13 +205,24 @@ func second(at time.Time) time.Time {
 
 func count(subject Subject, month string, at time.Time, column string, amount int64) error {
 	row := records.LocalUse{Scope: subject.Scope, Subject: subject.ID, Month: month, At: second(at)}
-	if column == "requests" {
+	switch column {
+	case "requests":
 		row.Requests = amount
-	} else {
+	case "tokens":
 		row.Tokens = amount
+	default:
+		row.SpendMicros = amount
 	}
 	return model.DB.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "scope"}, {Name: "subject"}, {Name: "month"}, {Name: "at"}},
 		DoUpdates: clause.Assignments(map[string]any{column: gorm.Expr("essera_local_use."+column+" + ?", amount)}),
 	}).Create(&row).Error
+}
+
+// Refusal is the code and message a request past `exceeded` is refused with.
+func Refusal(exceeded string) (code, message string) {
+	if exceeded == "funds" {
+		return "essera_funds_exhausted", "This account's prepaid funds are used up. Top up to continue."
+	}
+	return "essera_quota_exceeded", "This account has reached its monthly " + exceeded + " limit."
 }

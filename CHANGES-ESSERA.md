@@ -24,7 +24,7 @@ When `ESSERA_MANAGED=true`, the Gateway is administered by the Essera Operations
   - partner, customer and end-user status;
   - approved and blocked countries;
   - models and providers;
-  - monthly request, token and spend limits, checked against the totals the Console publishes from its ledger (`usage.totals` on the configuration queue, kept in the database). Spend is the Console's figure only; the Gateway prices nothing. Requests and tokens are the Console's total plus what the Gateway counted from the totals' `as_of` on: a request is reserved when the relay takes it, so concurrent requests cannot all take the last one, and given back if it reaches no provider; tokens are added when it ends, whatever its outcome. Until totals arrive, limits use zero spend and the Gateway's own counts, and this is logged.
+  - monthly request, token and spend limits, checked against the totals the Console publishes from its ledger (`usage.totals` on the configuration queue, kept in the database). Spend is the Console's figure plus, for the seconds after it, the Gateway's estimate of each finished request (`essera/rating`, the Console's selling-price rules over the snapshot's rates, long-context prices left out), so a spend limit holds before the Console's next figure; the Console's figure replaces the estimate as soon as it covers the same seconds. A prepaid account (the snapshot's `prepaid`, whose spend limit is what its funds allow) past it is refused with 429 `essera_funds_exhausted` and "This account's prepaid funds are used up. Top up to continue." instead of `essera_quota_exceeded`. Requests and tokens are the Console's total plus what the Gateway counted from the totals' `as_of` on: a request is reserved when the relay takes it, so concurrent requests cannot all take the last one, and given back if it reaches no provider; tokens are added when it ends, whatever its outcome. Until totals arrive, limits use zero spend and the Gateway's own counts, and this is logged.
 - **Snapshot entitlements:** each account level publishes countries, providers, models, monthly request, token and spend limits, currency and billing cycle; a child narrows its parent. A field the Gateway does not read is ignored, so a snapshot from an older Console that still carries the account's pricing plan applies as before.
 - **`essera/providerlimits`:** applies each provider's settings from the snapshot to every attempt:
   - the rate limit in requests per minute, counted across nodes in the database, with 429 `essera_provider_rate_limited` past it;
@@ -150,7 +150,7 @@ The fork runs on PostgreSQL only. The Essera tables are:
 - `essera_config_versions`
 - `essera_usage_outbox`
 - `essera_console_totals` (the Console's latest usage totals per subject and month)
-- `essera_local_use` (requests and tokens per subject and second since the Console's totals; `essera_usage_counters` is dropped)
+- `essera_local_use` (requests, tokens and estimated spend in millionths per subject and second since the Console's totals; `essera_usage_counters` is dropped)
 - `essera_provider_minutes`
 - `essera_request_stats`
 - `essera_provider_errors`

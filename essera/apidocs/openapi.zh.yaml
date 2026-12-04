@@ -58,6 +58,8 @@
     - **Monthly limits** on requests, tokens and spend are set by Essera for your account, and may be set for each
       user and key as well. A request past a limit is refused with 429 `essera_quota_exceeded` until the next month
       of your billing cycle starts.
+    - A **prepaid** account spends from the funds it paid in. Once they are used up, requests are refused with 429
+      `essera_funds_exhausted` until a new payment arrives.
     - A request is counted when the Gateway takes it, and given back if it reaches no model. Its tokens are counted
       when it ends. Cached prompt tokens, read or written, count as prompt tokens.
     - **Prices** per model are on the **Model Square**. Your **Usage Logs** and **Dashboard** show every request, its
@@ -85,6 +87,7 @@
     | 404 | `essera_not_available` | The endpoint is not offered on the Essera Gateway. |
     | 413 | `read_request_body_failed` | The request body is larger than the Gateway accepts. |
     | 429 | `essera_quota_exceeded` | Your account has reached its monthly requests, tokens or spend limit. |
+    | 429 | `essera_funds_exhausted` | Your account is prepaid and its funds are used up; top up to continue. |
     | 429 | `essera_provider_rate_limited` | The model's request rate per minute is reached; retry in a minute. |
     | 429 | `rate_limit_exceeded`, `quota_exceeded` | The model provider throttled the request; retry later. |
     | 503 | `essera_maintenance` | The Gateway is in maintenance. `Retry-After` says when to retry, when the end is known. |
@@ -239,6 +242,8 @@
 
     - 请求数、Token 数和花费的**月度限额**由 Essera 为您的账户设置，也可以为每个用户和密钥单独设置。
       超出限额的请求会被拒绝并返回 429 `essera_quota_exceeded`，直到您计费周期的下个月开始。
+    - **预付费**账户从其已支付的资金中扣费。资金用完后，请求会被拒绝并返回 429
+      `essera_funds_exhausted`，直到新的付款到账。
     - 请求在网关接收时计数；如果它没有到达任何模型，则会退还该次计数。Token 在请求结束时计数。
       缓存的提示 Token，无论是读取还是写入，都计为提示 Token。
     - 每个模型的**价格**见 **模型广场**。您的 **使用日志** 和 **仪表盘** 会显示每个请求及其 Token 数和费用，
@@ -265,6 +270,7 @@
     | 404 | `essera_not_available` | Essera 网关不提供该端点。 |
     | 413 | `read_request_body_failed` | 请求体超出网关接受的大小。 |
     | 429 | `essera_quota_exceeded` | 您的账户已达到月度请求数、Token 数或花费限额。 |
+    | 429 | `essera_funds_exhausted` | 您的账户为预付费账户，资金已用完；请充值后继续使用。 |
     | 429 | `essera_provider_rate_limited` | 已达到该模型的每分钟请求速率；请一分钟后重试。 |
     | 429 | `rate_limit_exceeded`, `quota_exceeded` | 模型提供方对请求进行了限流；请稍后重试。 |
     | 503 | `essera_maintenance` | 网关正在维护。若已知结束时间，`Retry-After` 会说明何时重试。 |

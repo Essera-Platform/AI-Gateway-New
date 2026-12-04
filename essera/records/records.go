@@ -56,6 +56,9 @@ type LocalUse struct {
 	At       time.Time `gorm:"primaryKey"` // the second
 	Requests int64
 	Tokens   int64
+	// SpendMicros is what the requests finished in the second come to in the account's currency,
+	// in millionths, as essera/rating estimates it until the Console's figure replaces it.
+	SpendMicros int64
 }
 
 func (LocalUse) TableName() string { return "essera_local_use" }

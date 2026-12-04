@@ -59,18 +59,47 @@ func TestSpendIsTheConsolesFigureInTheAccountsCurrency(t *testing.T) {
 	assert.Empty(t, exceeded, "a re-rating that lowered the spend reopens the account")
 }
 
-func TestTheGatewayComputesNoSpendOfItsOwn(t *testing.T) {
+// Added by Essera, 2026-12: a prepaid account's spend limit is its funds.
+func TestAPrepaidAccountIsRefusedForItsFundsNotALimit(t *testing.T) {
 	setup(t)
-	limit := snapshot.Entitlements{MonthlySpendLimit: ptr(decimal.RequireFromString("0.01"))}
+	funds := []limits.Subject{{Scope: "customer", ID: "c-1", Prepaid: true,
+		Limits: snapshot.Entitlements{MonthlySpendLimit: ptr(decimal.RequireFromString("135.50"))}}}
+
+	publish(t, asOf, `{"scope": "customer", "id": "c-1", "requests": 9, "tokens": 900, "spend": {"USD": "135.50"}}`)
+	exceeded, err := limits.Exceeded(funds, month, "USD")
+	require.NoError(t, err)
+	assert.Equal(t, "funds", exceeded)
+	code, message := limits.Refusal(exceeded)
+	assert.Equal(t, "essera_funds_exhausted", code)
+	assert.Equal(t, "This account's prepaid funds are used up. Top up to continue.", message)
+
+	code, message = limits.Refusal("spend")
+	assert.Equal(t, "essera_quota_exceeded", code, "an account that is not prepaid reads its limit")
+	assert.Equal(t, "This account has reached its monthly spend limit.", message)
+}
+
+// Modified by Essera, 2026-12: the Gateway's estimate holds a spend limit until the Console's
+// figure covers the same seconds, and then gives way to it.
+func TestTheGatewaysEstimateHoldsTheSpendLimitUntilTheConsolesFigureReplacesIt(t *testing.T) {
+	setup(t)
+	limit := snapshot.Entitlements{MonthlySpendLimit: ptr(decimal.RequireFromString("1.00"))}
 	subjects := customer(limit)
 
-	_, err := limits.Reserve(subjects, month, asOf)
-	require.NoError(t, err)
-	require.NoError(t, limits.Add(subjects, month, asOf, 50_000_000))
-
+	require.NoError(t, limits.Add(subjects, month, asOf, 50_000_000, decimal.Zero))
 	exceeded, err := limits.Exceeded(subjects, month, "USD")
 	require.NoError(t, err)
-	assert.Empty(t, exceeded, "with no totals yet the spend is zero, however many tokens were served")
+	assert.Empty(t, exceeded, "tokens alone are no spend")
+
+	require.NoError(t, limits.Add(subjects, month, asOf, 10, decimal.RequireFromString("0.6000001")))
+	require.NoError(t, limits.Add(subjects, month, asOf.Add(2*time.Second), 10, decimal.RequireFromString("0.4")))
+	exceeded, err = limits.Exceeded(subjects, month, "USD")
+	require.NoError(t, err)
+	assert.Equal(t, "spend", exceeded, "the estimates reach the limit before any figure from the Console")
+
+	publish(t, asOf.Add(time.Second), `{"scope": "customer", "id": "c-1", "requests": 1, "tokens": 10, "spend": {"USD": "0.2"}}`)
+	exceeded, err = limits.Exceeded(subjects, month, "USD")
+	require.NoError(t, err)
+	assert.Empty(t, exceeded, "the Console's 0.2 replaces what it covers; only the later estimate of 0.4 adds to it")
 }
 
 func TestRequestsAndTokensAreTheConsolesTotalPlusWhatTheGatewayCountedSinceAsOf(t *testing.T) {
@@ -84,7 +113,7 @@ func TestRequestsAndTokensAreTheConsolesTotalPlusWhatTheGatewayCountedSinceAsOf(
 	for _, at := range []time.Time{before, sameSecond} {
 		_, err := limits.Reserve(subjects, month, at)
 		require.NoError(t, err)
-		require.NoError(t, limits.Add(subjects, month, at, 100))
+		require.NoError(t, limits.Add(subjects, month, at, 100, decimal.Zero))
 	}
 	publish(t, asOf, `{"scope": "customer", "id": "c-1", "requests": 3, "tokens": 700, "spend": {}}`)
 
@@ -94,7 +123,7 @@ func TestRequestsAndTokensAreTheConsolesTotalPlusWhatTheGatewayCountedSinceAsOf(
 
 	_, err = limits.Reserve(subjects, month, after)
 	require.NoError(t, err)
-	require.NoError(t, limits.Add(subjects, month, after, 300))
+	require.NoError(t, limits.Add(subjects, month, after, 300, decimal.Zero))
 	exceeded, err = limits.Exceeded(subjects, month, "USD")
 	require.NoError(t, err)
 	assert.Equal(t, "tokens", exceeded, "700 published plus 300 served after as_of")
