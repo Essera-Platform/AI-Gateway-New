@@ -6,11 +6,15 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/essera/limits"
 	"github.com/QuantumNous/new-api/essera/policy"
+	"github.com/QuantumNous/new-api/essera/rating"
 	"github.com/QuantumNous/new-api/essera/records"
+	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm/clause"
 )
 
@@ -76,5 +80,31 @@ func TaskEnded(pending string, outcome TaskOutcome) error {
 		return err
 	}
 	row := records.OutboxEvent{EventID: event.EventID, Body: string(body), CreatedAt: time.Now().UTC()}
-	return model.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error
+	if err := model.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
+		return err
+	}
+	return settleTask(event, outcome.FinishedAt)
+}
+
+// settleTask ends the hold the task's submission made: what the task came to is counted
+// against the spend limits it was held for, until the Console's figure replaces it.
+func settleTask(event Event, at time.Time) error {
+	currency, held, err := limits.HeldCurrency(event.RequestID)
+	if err != nil || !held {
+		return err
+	}
+	spend := decimal.Zero
+	if view := snapshot.Current(); view != nil && view.Snapshot != nil {
+		text := func(value *string) string {
+			if value == nil {
+				return ""
+			}
+			return *value
+		}
+		spend = rating.Billable(view.Snapshot.Rates, rating.Request{
+			Provider: event.Provider, Model: event.Model, At: event.TS, Currency: currency,
+			Buyers: rating.Buyers(event.CustomerID, text(event.TenantID), text(event.EndUserID)),
+		}, event.units())
+	}
+	return limits.SettleHold(event.RequestID, spend, at)
 }

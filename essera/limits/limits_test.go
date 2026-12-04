@@ -133,12 +133,12 @@ func TestARequestHoldsTheMostItCanCostAndTheLastOfALimitGoesToOne(t *testing.T) 
 	hold := decimal.RequireFromString("0.30")
 	now := asOf.Add(time.Minute)
 
-	exceeded, _, err := limits.Authorize(funds, month, "USD", "req-a", hold, now)
+	exceeded, _, err := limits.Authorize(funds, month, "USD", "req-a", hold, now, limits.HoldFor)
 	require.NoError(t, err)
 	assert.Empty(t, exceeded)
 	assert.Equal(t, int64(300_000), held(t), "held against the customer only")
 
-	exceeded, affordable, err := limits.Authorize(funds, month, "USD", "req-b", hold, now)
+	exceeded, affordable, err := limits.Authorize(funds, month, "USD", "req-b", hold, now, limits.HoldFor)
 	require.NoError(t, err)
 	assert.Equal(t, "funds", exceeded, "0.50 spent and 0.30 held leave 0.20")
 	assert.Equal(t, "0.2", affordable.String())
@@ -146,14 +146,14 @@ func TestARequestHoldsTheMostItCanCostAndTheLastOfALimitGoesToOne(t *testing.T) 
 
 	require.NoError(t, limits.Add(funds, month, now, 100, decimal.RequireFromString("0.10")))
 	require.NoError(t, limits.ReleaseHold("req-a"))
-	exceeded, _, err = limits.Authorize(funds, month, "USD", "req-b", hold, now)
+	exceeded, _, err = limits.Authorize(funds, month, "USD", "req-b", hold, now, limits.HoldFor)
 	require.NoError(t, err)
 	assert.Empty(t, exceeded, "the first came to 0.10 of its 0.30: 0.40 is left")
 
-	exceeded, _, err = limits.Authorize(funds, month, "USD", "req-c", hold, now)
+	exceeded, _, err = limits.Authorize(funds, month, "USD", "req-c", hold, now, limits.HoldFor)
 	require.NoError(t, err)
 	assert.Equal(t, "funds", exceeded)
-	exceeded, _, err = limits.Authorize(funds, month, "USD", "req-c", hold, now.Add(limits.HoldFor+time.Second))
+	exceeded, _, err = limits.Authorize(funds, month, "USD", "req-c", hold, now.Add(limits.HoldFor+time.Second), limits.HoldFor)
 	require.NoError(t, err)
 	assert.Empty(t, exceeded, "a hold no one released stops counting once it expires")
 }
@@ -168,7 +168,7 @@ func TestRequestsRacingForTheLastOfALimitNeverPassIt(t *testing.T) {
 	var passed atomic.Int64
 	for i := range 12 {
 		group.Go(func() {
-			exceeded, _, err := limits.Authorize(subjects, month, "USD", fmt.Sprintf("race-%d", i), hold, now)
+			exceeded, _, err := limits.Authorize(subjects, month, "USD", fmt.Sprintf("race-%d", i), hold, now, limits.HoldFor)
 			if err == nil && exceeded == "" {
 				passed.Add(1)
 			}

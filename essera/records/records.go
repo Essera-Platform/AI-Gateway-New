@@ -64,14 +64,16 @@ type LocalUse struct {
 func (LocalUse) TableName() string { return "essera_local_use" }
 
 // SpendHold is the most a request in flight can cost, held against one subject's spend limit
-// from before the request is sent until it ends. A hold a crashed node never released stops
-// counting at ExpiresAt.
+// from before the request is sent until it ends: when its answer does, or, for a task that
+// runs on after its submission is answered, when the task does. A hold a crashed node never
+// released stops counting at ExpiresAt.
 type SpendHold struct {
 	RequestID    string `gorm:"primaryKey;type:varchar(128)"`
 	Scope        string `gorm:"primaryKey;type:varchar(16)"`
 	Subject      string `gorm:"type:varchar(400);index:idx_essera_spend_holds_subject,priority:2"`
 	Month        string `gorm:"type:varchar(7);index:idx_essera_spend_holds_subject,priority:1"`
 	AmountMicros int64
+	Currency     string    `gorm:"type:varchar(3)"`
 	ExpiresAt    time.Time `gorm:"index"`
 }
 

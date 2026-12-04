@@ -4,6 +4,7 @@
 package policy
 
 import (
+	"github.com/shopspring/decimal"
 	"net/http"
 	"slices"
 	"strconv"
@@ -40,6 +41,8 @@ type Request struct {
 	Reserved      bool      // counted against the request quotas, once it went to relay
 	ReservedAt    time.Time // when, so an unserved request gives back that count
 	Held          bool      // the most it can cost is held against the spend limits
+	HeldAmount    decimal.Decimal
+	HeldAt        time.Time // when the hold was last made, added to or kept
 }
 
 // Evaluate applies the policy to an authenticated caller.

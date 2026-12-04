@@ -84,7 +84,11 @@ func Exceeded(subjects []Subject, month, currency string) (string, error) {
 const SpendLag = 10 * time.Second
 
 // HoldFor is how long a hold counts when nothing releases it: longer than any request runs.
-const HoldFor = 30 * time.Minute
+// TaskHoldFor is the same for a task that runs on after its submission is answered.
+const (
+	HoldFor     = 30 * time.Minute
+	TaskHoldFor = 12 * time.Hour
+)
 
 var unpublished sync.Map // month → true once logged
 
@@ -239,11 +243,13 @@ func count(subject Subject, month string, at time.Time, column string, amount in
 }
 
 // Authorize holds `amount`, the most the request can cost, against every subject with a spend
-// limit, before the request is sent. The hold is written first and the limit checked after, so
-// of two requests racing for the last of a limit at most one passes, on any node. Past a limit
-// nothing stays held: the limit is named ("funds" for a prepaid subject, else "spend") with
-// what that subject could still afford.
-func Authorize(subjects []Subject, month, currency, requestID string, amount decimal.Decimal, now time.Time) (exceeded string, affordable decimal.Decimal, err error) {
+// limit, before the request is sent; called again for the same request it adds to its hold, as
+// a session does for each further stretch. The hold is written first and the limit checked
+// after, so of two requests racing for the last of a limit at most one passes, on any node.
+// Past a limit what was added is taken back: the limit is named ("funds" for a prepaid subject,
+// else "spend") with what that subject could still afford. A hold counts for `ttl` unless it is
+// released, added to or kept before.
+func Authorize(subjects []Subject, month, currency, requestID string, amount decimal.Decimal, now time.Time, ttl time.Duration) (exceeded string, affordable decimal.Decimal, err error) {
 	micros := amount.Shift(6).Ceil().IntPart()
 	var limited []Subject
 	for _, subject := range subjects {
@@ -254,24 +260,40 @@ func Authorize(subjects []Subject, month, currency, requestID string, amount dec
 	if micros <= 0 || len(limited) == 0 {
 		return "", decimal.Zero, nil
 	}
+	expires := now.Add(ttl)
 	holds := make([]records.SpendHold, 0, len(limited))
 	for _, subject := range limited {
 		holds = append(holds, records.SpendHold{
 			RequestID: requestID, Scope: subject.Scope, Subject: subject.ID, Month: month,
-			AmountMicros: micros, ExpiresAt: now.Add(HoldFor),
+			AmountMicros: micros, Currency: currency, ExpiresAt: expires,
 		})
 	}
-	if err := model.DB.Create(&holds).Error; err != nil {
+	err = model.DB.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "request_id"}, {Name: "scope"}},
+		DoUpdates: clause.Assignments(map[string]any{
+			"amount_micros": gorm.Expr("essera_spend_holds.amount_micros + ?", micros),
+			"expires_at":    expires,
+		}),
+	}).Create(&holds).Error
+	if err != nil {
 		return "", decimal.Zero, err
+	}
+	takeBack := func() error {
+		err := model.DB.Model(&records.SpendHold{}).Where("request_id = ?", requestID).
+			Update("amount_micros", gorm.Expr("amount_micros - ?", micros)).Error
+		if err != nil {
+			return err
+		}
+		return model.DB.Where("request_id = ? AND amount_micros <= 0", requestID).Delete(&records.SpendHold{}).Error
 	}
 	watermark, err := monthWatermark(month)
 	if err != nil {
-		return "", decimal.Zero, errors.Join(err, ReleaseHold(requestID))
+		return "", decimal.Zero, errors.Join(err, takeBack())
 	}
 	for _, subject := range limited {
 		used, err := usedSince(subject, month, watermark, currency)
 		if err != nil {
-			return "", decimal.Zero, errors.Join(err, ReleaseHold(requestID))
+			return "", decimal.Zero, errors.Join(err, takeBack())
 		}
 		var heldMicros int64
 		err = model.DB.Model(&records.SpendHold{}).
@@ -279,7 +301,7 @@ func Authorize(subjects []Subject, month, currency, requestID string, amount dec
 			Where("scope = ? AND subject = ? AND month = ? AND expires_at > ?", subject.Scope, subject.ID, month, now).
 			Scan(&heldMicros).Error
 		if err != nil {
-			return "", decimal.Zero, errors.Join(err, ReleaseHold(requestID))
+			return "", decimal.Zero, errors.Join(err, takeBack())
 		}
 		taken := used.Spend[currency].Add(decimal.New(heldMicros, -6))
 		if taken.GreaterThan(*subject.Limits.MonthlySpendLimit) {
@@ -288,16 +310,50 @@ func Authorize(subjects []Subject, month, currency, requestID string, amount dec
 				exceeded = "funds"
 			}
 			affordable = decimal.Max(subject.Limits.MonthlySpendLimit.Sub(taken).Add(amount), decimal.Zero)
-			return exceeded, affordable, ReleaseHold(requestID)
+			return exceeded, affordable, takeBack()
 		}
 	}
 	return "", decimal.Zero, nil
+}
+
+// KeepHold keeps the request's hold counting for another `ttl`: a session still open.
+func KeepHold(requestID string, now time.Time, ttl time.Duration) error {
+	return model.DB.Model(&records.SpendHold{}).Where("request_id = ?", requestID).Update("expires_at", now.Add(ttl)).Error
 }
 
 // ReleaseHold ends the request's hold: it ended, and what it came to is counted, or it was
 // never sent.
 func ReleaseHold(requestID string) error {
 	return model.DB.Where("request_id = ?", requestID).Delete(&records.SpendHold{}).Error
+}
+
+// HeldCurrency is the currency the request's hold is in; ok is false when it holds nothing.
+func HeldCurrency(requestID string) (currency string, ok bool, err error) {
+	var hold records.SpendHold
+	err = model.DB.Where("request_id = ?", requestID).Limit(1).Find(&hold).Error
+	return hold.Currency, hold.RequestID != "", err
+}
+
+// SettleHold ends the hold of a request that ended away from the node that admitted it, such
+// as a task: what it came to is counted against every subject that held for it, then the hold
+// is released. The estimate is counted first, so the request is never in neither; settling
+// again finds no hold and counts nothing.
+func SettleHold(requestID string, spend decimal.Decimal, at time.Time) error {
+	var holds []records.SpendHold
+	if err := model.DB.Where("request_id = ?", requestID).Find(&holds).Error; err != nil {
+		return err
+	}
+	micros := spend.Shift(6).Ceil().IntPart()
+	for _, hold := range holds {
+		if micros <= 0 {
+			break
+		}
+		subject := Subject{Scope: hold.Scope, ID: hold.Subject}
+		if err := count(subject, hold.Month, at, "spend_micros", micros); err != nil {
+			return err
+		}
+	}
+	return ReleaseHold(requestID)
 }
 
 // Refusal is the code and message a request past `exceeded` is refused with.

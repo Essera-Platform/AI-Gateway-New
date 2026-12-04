@@ -64,6 +64,10 @@
       `max_tokens` of output (the longest answer a model writes, 128,000 tokens, when you set none). When it ends,
       the hold is replaced by what it came to. A request whose hold does not fit is refused with 429, and the
       message says which `max_tokens` would fit. Set `max_tokens` on your requests to keep holds small.
+    - Every kind of request is held the same way: an embeddings request for its inputs; a rerank for the search
+      units of its documents; an image edit for its images; a video or audio embedding task for the seconds up to
+      `end_sec`, or four hours when you set none, until the task ends; a Realtime session a stretch at a time,
+      and it ends with an `error` event once another stretch cannot be covered.
     - A request is counted when the Gateway takes it, and given back if it reaches no model. Its tokens are counted
       when it ends. Cached prompt tokens, read or written, count as prompt tokens.
     - **Prices** per model are on the **Model Square**. Your **Usage Logs** and **Dashboard** show every request, its
@@ -252,6 +256,9 @@
       的输出（未设置时按模型单次回答的最长长度 128,000 个 Token 计算）。请求结束后，预留额度会被实际费用取代。
       预留额度放不下的请求会被拒绝并返回 429，错误消息会说明多大的 `max_tokens` 可以放下。
       请在请求中设置 `max_tokens`，以减小预留额度。
+    - 各类请求都以同样的方式预留额度：嵌入请求按其输入预留；重排序按其文档的搜索单元预留；图像编辑按图像数量预留；
+      视频或音频嵌入任务按 `end_sec` 之前的秒数预留（未设置时按四小时），直到任务结束；Realtime 会话按时段逐段预留，
+      当无法再预留下一段时，会话会以 `error` 事件结束。
     - 请求在网关接收时计数；如果它没有到达任何模型，则会退还该次计数。Token 在请求结束时计数。
       缓存的提示 Token，无论是读取还是写入，都计为提示 Token。
     - 每个模型的**价格**见 **模型广场**。您的 **使用日志** 和 **仪表盘** 会显示每个请求及其 Token 数和费用，

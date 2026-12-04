@@ -294,10 +294,7 @@ func TestARequestIsHeldForTheMostItCanCostAndSettledForWhatItCameTo(t *testing.T
 func TestARequestThatCannotBeCoveredIsRefusedAndToldWhatWouldFit(t *testing.T) {
 	s := serve(t, "")
 	t.Setenv("ESSERA_ENVIRONMENT", "test")
-	body := fmt.Sprintf(`{"environment": "test", "month": %q, "timezone": "UTC", "as_of": %q, "subjects": [
-		{"scope": "customer", "id": %q, "requests": 1, "tokens": 1, "spend": {"USD": "49.99"}}]}`,
-		s.request.Month, time.Now().UTC().Format(time.RFC3339Nano), snapshottest.CustomerID)
-	require.NoError(t, limits.ApplyTotals([]byte(body)))
+	publishSpend(t, s.request.Caller, "49.99")
 	thousand, few := uint(1000), uint(500)
 
 	c, info := asking(t, s, "req-big", &thousand)
@@ -312,4 +309,14 @@ func TestARequestThatCannotBeCoveredIsRefusedAndToldWhatWouldFit(t *testing.T) {
 
 	small, smallInfo := asking(t, s, "req-small", &few)
 	assert.Nil(t, usage.Reserve(small, smallInfo), "500 output tokens fit")
+}
+
+// publishSpend delivers the Console's figure of what the caller's customer spent this month.
+func publishSpend(t *testing.T, caller *auth.Caller, spent string) {
+	t.Helper()
+	now := time.Now()
+	body := fmt.Sprintf(`{"environment": "test", "month": %q, "timezone": "UTC", "as_of": %q, "subjects": [
+		{"scope": "customer", "id": %q, "requests": 1, "tokens": 1, "spend": {"USD": %q}}]}`,
+		limits.Month(caller.View, now), now.UTC().Format(time.RFC3339Nano), caller.Customer.ID, spent)
+	require.NoError(t, limits.ApplyTotals([]byte(body)))
 }
