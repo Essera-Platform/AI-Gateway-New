@@ -1,51 +1,93 @@
 package rating_test
 
 import (
+	"os"
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/essera/rating"
 	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func ptr[T any](v T) *T { return &v }
-
-var since = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-
-func rate(kind, model, unit, method string, amount, percent string, organization *string) snapshot.Rate {
-	r := snapshot.Rate{
-		ID: kind + model + unit + method, Kind: kind, ProviderKey: "bedrock", ModelKey: model, Unit: unit,
-		PerQuantity: 1_000_000, Method: method, Currency: "USD", EffectiveFrom: since, OrganizationID: organization,
-	}
-	if amount != "" {
-		r.Amount = ptr(decimal.RequireFromString(amount))
-	}
-	if percent != "" {
-		r.Percent = ptr(decimal.RequireFromString(percent))
-	}
-	return r
+// vectors is the Console's docs/handoff/event-contracts/pricing-vectors.json, copied as data:
+// the Console's own test holds its pricing to the same file.
+type vectors struct {
+	Rates       []snapshot.Rate        `json:"rates"`
+	LongContext []snapshot.LongContext `json:"long_context"`
+	Cases       []struct {
+		Name       string           `json:"name"`
+		CustomerID string           `json:"customer_id"`
+		PartnerID  *string          `json:"partner_id"`
+		EndUser    *string          `json:"end_user"`
+		Provider   string           `json:"provider_key"`
+		Model      string           `json:"model_key"`
+		At         time.Time        `json:"at"`
+		Units      map[string]int64 `json:"units"`
+		Currency   string           `json:"currency"`
+		Billable   decimal.Decimal  `json:"billable"`
+	} `json:"cases"`
 }
 
-func TestAnEstimateFollowsTheConsolesPricingRules(t *testing.T) {
-	rates := []snapshot.Rate{
-		rate("cost", "nova", "input_tokens", "", "0.06", "", nil),
-		rate("cost", "nova", "output_tokens", "", "0.24", "", nil),
-		rate("cost", "nova", "cache_read_tokens", "", "0.015", "", nil),
-		rate("selling", "*", "*", "markup", "", "0", nil),                          // the standard price: at cost
-		rate("selling", "nova", "*", "markup", "", "45", ptr("helios")),            // Helios pays 45% over cost
-		rate("selling", "nova", "requests", "fixed", "1000000", "", ptr("helios")), // and 1 USD a request
+func load(t *testing.T) (vectors, *snapshot.RatesCatalog) {
+	t.Helper()
+	body, err := os.ReadFile("testdata/pricing-vectors.json")
+	require.NoError(t, err)
+	var shared vectors
+	require.NoError(t, common.Unmarshal(body, &shared))
+	return shared, &snapshot.RatesCatalog{Rates: shared.Rates, LongContext: shared.LongContext}
+}
+
+func text(value *string) string {
+	if value == nil {
+		return ""
 	}
-	units := map[string]int64{"input_tokens": 1_000_000, "output_tokens": 500_000, "cache_read_tokens": 2_000_000}
-	at := since.Add(time.Hour)
+	return *value
+}
 
-	standard := rating.Billable(rates, "bedrock", "nova", rating.Buyers("acme", "", ""), at, units, "USD")
-	assert.Equal(t, "0.21", standard.String(), "0.06 + 0.12 + 0.03 at cost; no price per request for everyone")
+func TestEveryVectorComesToTheAmountTheConsoleBills(t *testing.T) {
+	shared, catalog := load(t)
+	require.GreaterOrEqual(t, len(shared.Cases), 15)
+	for _, c := range shared.Cases {
+		request := rating.Request{
+			Provider: c.Provider, Model: c.Model, At: c.At, Currency: c.Currency,
+			Buyers: rating.Buyers(c.CustomerID, text(c.PartnerID), text(c.EndUser)),
+		}
+		got := rating.Billable(catalog, request, c.Units)
+		assert.True(t, c.Billable.Equal(got), "%s: want %s, got %s", c.Name, c.Billable, got)
+	}
+}
 
-	helios := rating.Billable(rates, "bedrock", "nova", rating.Buyers("helios", "", "u-1"), at, units, "USD")
-	assert.Equal(t, "1.3045", helios.String(), "45% over the same cost, plus 1 USD for the request")
+func TestTheCeilingIsNeverBelowWhatTheRequestComesTo(t *testing.T) {
+	shared, catalog := load(t)
+	for _, c := range shared.Cases {
+		request := rating.Request{
+			Provider: c.Provider, Model: c.Model, At: c.At, Currency: c.Currency,
+			Buyers: rating.Buyers(c.CustomerID, text(c.PartnerID), text(c.EndUser)),
+		}
+		prompt := c.Units["input_tokens"] + c.Units["cache_read_tokens"] + c.Units["cache_write_tokens"] + c.Units["cache_write_1h_tokens"]
+		generated := map[string]int64{"images": c.Units["images"]}
+		most := rating.Ceiling(catalog, request, prompt, c.Units["output_tokens"], generated)
+		assert.True(t, most.Amount.GreaterThanOrEqual(c.Billable), "%s: held %s, came to %s", c.Name, most.Amount, c.Billable)
+	}
+}
 
-	assert.True(t, rating.Billable(rates, "bedrock", "nova", rating.Buyers("helios", "", ""), at, units, "EUR").IsZero(),
-		"a price in another currency counts nothing towards this one")
+func TestTheCeilingTakesTheDearestPromptPriceAndTheLongPricesPastTheThreshold(t *testing.T) {
+	_, catalog := load(t)
+	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	haiku := rating.Request{
+		Provider: "bedrock", Model: "anthropic.claude-haiku-5-5", At: at, Currency: "USD",
+		Buyers: rating.Buyers("44444444-4444-4444-8444-444444444444", "", ""),
+	}
+
+	short := rating.Ceiling(catalog, haiku, 10_000, 1_000, nil)
+	assert.Equal(t, "0.02", short.Fixed.String(), "10K prompt tokens as 1-hour cache writes, 2.00 per 1M")
+	assert.Equal(t, "0.024", short.Amount.String(), "plus 1K output tokens at the negotiated 4.00 per 1M")
+	assert.Equal(t, "0.000004", short.OutputPrice.String())
+
+	long := rating.Ceiling(catalog, haiku, 150_000, 1_000, nil)
+	assert.Equal(t, "0.6075", long.Amount.String(), "past 100K: 150K at 4.00 and 1K at 7.50 per 1M")
 }

@@ -39,6 +39,7 @@ type Request struct {
 	Headers       map[string]string
 	Reserved      bool      // counted against the request quotas, once it went to relay
 	ReservedAt    time.Time // when, so an unserved request gives back that count
+	Held          bool      // the most it can cost is held against the spend limits
 }
 
 // Evaluate applies the policy to an authenticated caller.

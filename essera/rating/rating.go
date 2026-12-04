@@ -1,18 +1,19 @@
-// Package rating estimates what a finished request costs a customer, with the rates in the
-// configuration and the rules of the Console's pricing (apps/backend/app/modules/rates/pricing.py
-// in the Console repository; change both together). The Console's ledger stays the record of
-// what a request cost, and its published totals replace every estimate made before them: the
-// Gateway estimates only so a spend limit holds in the seconds before the Console's next figure,
-// which is what makes a prepaid account stop when its funds run out, not some seconds later.
+// Package rating says what a request costs a customer, with the rates in the configuration and
+// the rules of the Console's pricing (apps/backend/app/modules/rates/pricing.py and
+// usage/rating.py in the Console repository; change both together). The shared vectors in
+// testdata/pricing-vectors.json, the Console's docs/handoff/event-contracts file, pin both.
+//
+// The Console's ledger stays the record of what a request cost. The Gateway prices for two
+// things only: the most a request can cost, held against the account's spend limit before the
+// request is sent (Ceiling), and what it came to once it ended (Billable), counted until the
+// Console's next figure replaces it.
 //
 // The selling price is the first of: one person's price inside the customer, the customer's,
 // its partner's, the standard price everyone pays. Within each, a price for the model wins over
 // one for the whole provider, which wins over one for every provider; a unit named wins over
-// "*"; then the latest start. A cost prefers the negotiated price over the list price.
-//
-// ponytail: long-context prices are not applied (every token is priced at its normal unit), so
-// a prompt over a model's long-context threshold is estimated low until the Console's figure
-// arrives; the configured reserve covers it. Carry the thresholds in the snapshot if that matters.
+// "*"; then the latest start. A cost prefers the negotiated price over the list price. A prompt
+// (input, cache reads and cache writes) over the model's long-context threshold is billed in
+// the "_long" units.
 package rating
 
 import (
@@ -47,27 +48,130 @@ func Buyers(customerID, partnerID, endUser string) []Buyer {
 
 type key struct{ provider, model, unit string }
 
-// Billable is what the request's units come to in `currency`: each unit at the buyers' selling
-// price, plus a price per request where one exists. A unit without a price adds nothing.
-func Billable(rates []snapshot.Rate, providerKey, modelKey string, buyers []Buyer, at time.Time, units map[string]int64, currency string) decimal.Decimal {
+// Request is whose request of which model is priced, when, and in which currency.
+type Request struct {
+	Provider string
+	Model    string
+	Buyers   []Buyer
+	At       time.Time
+	Currency string
+}
+
+// promptUnits are what a prompt is made of; together they decide the long-context prices.
+var promptUnits = []string{"input_tokens", "cache_read_tokens", "cache_write_tokens", "cache_write_1h_tokens"}
+
+const longSuffix = "_long"
+
+// tokenUnits have a long-context price of their own.
+var tokenUnits = map[string]bool{
+	"input_tokens": true, "output_tokens": true, "cache_read_tokens": true,
+	"cache_write_tokens": true, "cache_write_1h_tokens": true,
+}
+
+func rates(catalog *snapshot.RatesCatalog) []snapshot.Rate {
+	if catalog == nil {
+		return nil
+	}
+	return catalog.Rates
+}
+
+// longAbove is the prompt size above which the model bills its long-context prices.
+func longAbove(catalog *snapshot.RatesCatalog, r Request) (int64, bool) {
+	if catalog == nil {
+		return 0, false
+	}
+	for _, model := range catalog.LongContext {
+		if model.ProviderKey == r.Provider && model.ModelKey == r.Model {
+			return model.Above, true
+		}
+	}
+	return 0, false
+}
+
+// price is the request's selling price of one unit in its currency, nil when it has none.
+func price(catalog *snapshot.RatesCatalog, r Request, unit string) *decimal.Decimal {
+	k := key{r.Provider, r.Model, unit}
+	selling := sellingFor(rates(catalog), k, r.At, r.Buyers)
+	if selling == nil || selling.Currency != r.Currency {
+		return nil
+	}
+	return unitPrice(selling, rates(catalog), k, r.At)
+}
+
+// Billable is what the units a request measured come to: each unit at its price, rounded to
+// the millionth by itself as the Console rounds a charge, plus a price per request where one
+// exists. A unit without a price adds nothing.
+func Billable(catalog *snapshot.RatesCatalog, r Request, units map[string]int64) decimal.Decimal {
+	var prompt int64
+	for _, unit := range promptUnits {
+		prompt += units[unit]
+	}
+	above, known := longAbove(catalog, r)
+	long := known && prompt > above
 	total := decimal.Zero
 	add := func(unit string, quantity int64) {
-		k := key{providerKey, modelKey, unit}
-		selling := sellingFor(rates, k, at, buyers)
-		if selling == nil || selling.Currency != currency {
+		if quantity <= 0 {
 			return
 		}
-		if price := unitPrice(selling, rates, k, at); price != nil {
-			total = total.Add(decimal.NewFromInt(quantity).Mul(*price))
+		if long && tokenUnits[unit] {
+			unit += longSuffix
+		}
+		if each := price(catalog, r, unit); each != nil {
+			total = total.Add(decimal.NewFromInt(quantity).Mul(*each).RoundBank(6))
 		}
 	}
 	for unit, quantity := range units {
-		if quantity > 0 {
-			add(unit, quantity)
-		}
+		add(unit, quantity)
 	}
 	add("requests", 1)
-	return total.Round(6)
+	return total
+}
+
+// Most is the most a request can cost before it is sent. Amount is the whole of it; Fixed the
+// part that does not depend on the output; OutputPrice the price of one output token, so the
+// caller can say how many output tokens an amount affords.
+type Most struct {
+	Amount      decimal.Decimal
+	Fixed       decimal.Decimal
+	OutputPrice decimal.Decimal
+}
+
+// Ceiling is the most a request can cost: its prompt of at most `prompt` tokens at the dearest
+// price a prompt token can have (which part is read from or written to the cache is not known
+// yet), `output` tokens at the output price, the generated units asked for, and the price per
+// request. Where the model has long-context prices and the prompt may pass the threshold, the
+// dearer of the two sets of prices counts. Rounded up to the millionth.
+func Ceiling(catalog *snapshot.RatesCatalog, r Request, prompt, output int64, generated map[string]int64) Most {
+	variants := []string{""}
+	if above, known := longAbove(catalog, r); known && prompt > above {
+		variants = append(variants, longSuffix)
+	}
+	var promptPrice, outputPrice decimal.Decimal
+	for _, suffix := range variants {
+		for _, unit := range promptUnits {
+			if each := price(catalog, r, unit+suffix); each != nil {
+				promptPrice = decimal.Max(promptPrice, *each)
+			}
+		}
+		if each := price(catalog, r, "output_tokens"+suffix); each != nil {
+			outputPrice = decimal.Max(outputPrice, *each)
+		}
+	}
+	fixed := decimal.NewFromInt(prompt).Mul(promptPrice)
+	for unit, quantity := range generated {
+		if each := price(catalog, r, unit); each != nil && quantity > 0 {
+			fixed = fixed.Add(decimal.NewFromInt(quantity).Mul(*each))
+		}
+	}
+	if each := price(catalog, r, "requests"); each != nil {
+		fixed = fixed.Add(*each)
+	}
+	fixed = fixed.RoundCeil(6)
+	return Most{
+		Amount:      fixed.Add(decimal.NewFromInt(output).Mul(outputPrice)).RoundCeil(6),
+		Fixed:       fixed,
+		OutputPrice: outputPrice,
+	}
 }
 
 func covers(rate snapshot.Rate, k key) bool {

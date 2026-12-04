@@ -6,6 +6,7 @@ package usage
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -84,6 +85,9 @@ func Finished(c *gin.Context, info *relaycommon.RelayInfo, apiErr *types.NewAPIE
 	}
 	request := value.(*policy.Request)
 	now := time.Now()
+	// After everything below: the estimate is counted before the hold goes, so the request is
+	// never in neither.
+	defer settle(c, request)
 	if c.GetBool(ProviderNotCalledKey) {
 		release(request)
 		return
@@ -174,15 +178,118 @@ func build(c *gin.Context, request *policy.Request, info *relaycommon.RelayInfo,
 // until the Console's figure arrives.
 func estimate(request *policy.Request, event Event) decimal.Decimal {
 	view := request.Caller.View
-	if view == nil || view.Snapshot == nil || view.Snapshot.Rates == nil {
+	if view == nil || view.Snapshot == nil {
 		return decimal.Zero
 	}
+	return rating.Billable(view.Snapshot.Rates, priced(request, event.Provider, event.Model, event.TS), event.units())
+}
+
+// priced is the request as essera/rating prices it for one of the providers that may serve it.
+func priced(request *policy.Request, provider, model string, at time.Time) rating.Request {
 	partner := ""
 	if request.Caller.Partner != nil {
 		partner = request.Caller.Partner.ID
 	}
-	buyers := rating.Buyers(request.Caller.Customer.ID, partner, request.EndUserID)
-	return rating.Billable(view.Snapshot.Rates.Rates, event.Provider, event.Model, buyers, event.TS, event.units(), request.Currency)
+	return rating.Request{
+		Provider: provider, Model: model, At: at, Currency: request.Currency,
+		Buyers: rating.Buyers(request.Caller.Customer.ID, partner, request.EndUserID),
+	}
+}
+
+// DefaultMaxOutput is the output a text request is held for when it names no max_tokens: no
+// model the Gateway serves writes more in one answer.
+// ponytail: one bound for every model; carry each model's own in the snapshot if the hold of a
+// request without max_tokens proves too large for small balances.
+const DefaultMaxOutput = 128_000
+
+// promptBound turns new-api's estimate of the prompt's tokens into a bound: the estimate is a
+// tokenizer's approximation, short of the provider's count by up to a fifth for some models,
+// and each message carries a few tokens of framing.
+func promptBound(estimated int) int64 {
+	return int64(estimated) + int64(estimated)/4 + 256
+}
+
+// asked is what the request tells of its size before it is sent: the output tokens it may
+// write (0 when it names none), how many answers, and what it generates. holdable is false for
+// a request whose cost cannot be bounded beforehand (speech, a Realtime session, rerank): it is
+// admitted on the spend so far alone.
+func asked(info *relaycommon.RelayInfo) (output int64, generated map[string]int64, text, holdable bool) {
+	answers := int64(1)
+	switch request := info.Request.(type) {
+	case *dto.GeneralOpenAIRequest:
+		if request.MaxTokens != nil {
+			output = int64(*request.MaxTokens)
+		}
+		if request.MaxCompletionTokens != nil {
+			output = max(output, int64(*request.MaxCompletionTokens))
+		}
+		if request.N != nil && *request.N > 1 {
+			answers = int64(*request.N)
+		}
+		text = true
+	case *dto.OpenAIResponsesRequest:
+		if request.MaxOutputTokens != nil {
+			output = int64(*request.MaxOutputTokens)
+		}
+		text = true
+	case *dto.ClaudeRequest:
+		if request.MaxTokens != nil {
+			output = int64(*request.MaxTokens)
+		}
+		text = true
+	case *dto.EmbeddingRequest:
+	case *dto.ImageRequest:
+		images := int64(1)
+		if request.N != nil && *request.N > 1 {
+			images = int64(*request.N)
+		}
+		generated = map[string]int64{"images": images}
+	default:
+		return 0, nil, false, false
+	}
+	if text && output == 0 {
+		output = DefaultMaxOutput
+	}
+	return output * answers, generated, text, true
+}
+
+// ceiling is the most the request can cost with any provider that may serve its model.
+func ceiling(request *policy.Request, info *relaycommon.RelayInfo, at time.Time) (most rating.Most, text bool) {
+	view := request.Caller.View
+	if info == nil || info.Request == nil || view == nil || view.Snapshot == nil {
+		return most, false
+	}
+	output, generated, text, holdable := asked(info)
+	if !holdable {
+		return most, false
+	}
+	prompt := promptBound(info.GetEstimatePromptTokens())
+	for _, tag := range request.AllowedModels[info.OriginModelName] {
+		provider := strings.TrimPrefix(tag, configsync.TagPrefix)
+		candidate := rating.Ceiling(view.Snapshot.Rates, priced(request, provider, info.OriginModelName, at), prompt, output, generated)
+		if candidate.Amount.GreaterThan(most.Amount) {
+			most = candidate
+		}
+	}
+	return most, text
+}
+
+// refusal says why the hold did not fit and, when a shorter answer would, how short.
+func refusal(exceeded string, most rating.Most, affordable decimal.Decimal, text bool, currency string) (code, message string) {
+	code, message = limits.Refusal(exceeded)
+	if !text || most.OutputPrice.IsZero() {
+		return code, message
+	}
+	tokens := affordable.Sub(most.Fixed).Div(most.OutputPrice).Floor().IntPart()
+	if tokens < 1 {
+		return code, message
+	}
+	what := "monthly spend limit"
+	if exceeded == "funds" {
+		what = "prepaid funds"
+	}
+	return code, fmt.Sprintf("This request may cost up to %s %s, more than is left of this account's %s. Set max_tokens to %d or less to send it.",
+		most.Amount.StringFixed(2), currency, what, tokens)
 }
 
 // units are what the request measured, by the Console's unit names (usage/units.py MEASURED).
@@ -330,7 +437,7 @@ func enqueue(event Event) error {
 // Reserve counts a request a customer sent to relay against the request quotas, before its
 // first attempt; past a quota it is refused. A model listing, or a request new-api refuses
 // before relay, never reaches here and is not counted.
-func Reserve(c *gin.Context) *types.NewAPIError {
+func Reserve(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
 	value, ok := c.Get(ContextKey)
 	if !ok {
 		return nil
@@ -351,7 +458,39 @@ func Reserve(c *gin.Context) *types.NewAPIError {
 		return types.NewErrorWithStatusCode(errors.New(message), types.ErrorCode(code), http.StatusTooManyRequests, types.ErrOptionWithSkipRetry())
 	}
 	request.Reserved, request.ReservedAt = true, at
+	return hold(c, request, info, at)
+}
+
+// hold keeps the most the request can cost against the caller's spend limits until it ends
+// (Finished), so requests in flight cannot together go past a limit or a prepaid account's funds.
+func hold(c *gin.Context, request *policy.Request, info *relaycommon.RelayInfo, at time.Time) *types.NewAPIError {
+	most, text := ceiling(request, info, at)
+	exceeded, affordable, err := limits.Authorize(request.Subjects, request.Month, request.Currency, c.GetString(common.RequestIdKey), most.Amount, at)
+	if err != nil {
+		release(request)
+		common.SysError(common.LogText("essera: holding a request of %s: %s", request.Caller.CredentialRef, err.Error()))
+		return types.NewErrorWithStatusCode(errors.New("The gateway cannot check this account's limits right now."), types.ErrorCode("essera_unavailable"), http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
+	}
+	if exceeded != "" {
+		release(request)
+		stats.Denial(time.Now(), "quota", http.StatusTooManyRequests)
+		code, message := refusal(exceeded, most, affordable, text, request.Currency)
+		return types.NewErrorWithStatusCode(errors.New(message), types.ErrorCode(code), http.StatusTooManyRequests, types.ErrOptionWithSkipRetry())
+	}
+	request.Held = true
 	return nil
+}
+
+// settle ends the request's hold once what it came to is counted, or once it is known to
+// have cost nothing.
+func settle(c *gin.Context, request *policy.Request) {
+	if !request.Held {
+		return
+	}
+	if err := limits.ReleaseHold(c.GetString(common.RequestIdKey)); err != nil {
+		common.SysError(common.LogText("essera: releasing the hold of %s: %s", request.Caller.CredentialRef, err.Error()))
+	}
+	request.Held = false
 }
 
 // release gives back the reservation of a request that reached no provider: the Console has

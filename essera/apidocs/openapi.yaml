@@ -59,6 +59,10 @@ info:
       of your billing cycle starts.
     - A **prepaid** account spends from the funds it paid in. Once they are used up, requests are refused with 429
       `essera_funds_exhausted` until a new payment arrives.
+    - Before a request is sent, the most it can cost is held against your spend limit or funds: its prompt, plus
+      `max_tokens` of output (the longest answer a model writes, 128,000 tokens, when you set none). When it ends,
+      the hold is replaced by what it came to. A request whose hold does not fit is refused with 429, and the
+      message says which `max_tokens` would fit. Set `max_tokens` on your requests to keep holds small.
     - A request is counted when the Gateway takes it, and given back if it reaches no model. Its tokens are counted
       when it ends. Cached prompt tokens, read or written, count as prompt tokens.
     - **Prices** per model are on the **Model Square**. Your **Usage Logs** and **Dashboard** show every request, its

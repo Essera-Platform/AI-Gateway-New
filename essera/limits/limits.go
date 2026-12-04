@@ -76,6 +76,16 @@ func Exceeded(subjects []Subject, month, currency string) (string, error) {
 	return "", nil
 }
 
+// SpendLag is how long before the Console's as_of this Gateway's own estimates still count
+// towards spend. A request's usage event takes a moment to reach the Console, so a request
+// that ended just before as_of may be in neither the Console's figure nor, without this, the
+// Gateway's. For these seconds a request may count twice, which errs towards refusing; it is
+// never missed.
+const SpendLag = 10 * time.Second
+
+// HoldFor is how long a hold counts when nothing releases it: longer than any request runs.
+const HoldFor = 30 * time.Minute
+
 var unpublished sync.Map // month → true once logged
 
 // monthWatermark is the newest as_of the Console published for the month. A subject the
@@ -117,16 +127,25 @@ func usedSince(subject Subject, month string, watermark time.Time, currency stri
 			used.Spend[currency] = value
 		}
 	}
-	var local struct{ Requests, Tokens, SpendMicros int64 }
+	var local struct{ Requests, Tokens int64 }
 	err = model.DB.Model(&records.LocalUse{}).
-		Select("COALESCE(SUM(requests), 0) AS requests, COALESCE(SUM(tokens), 0) AS tokens, COALESCE(SUM(spend_micros), 0) AS spend_micros").
+		Select("COALESCE(SUM(requests), 0) AS requests, COALESCE(SUM(tokens), 0) AS tokens").
 		Where("scope = ? AND subject = ? AND month = ? AND at >= ?", subject.Scope, subject.ID, month, watermark).
 		Scan(&local).Error
+	if err != nil {
+		return used, err
+	}
 	used.Requests += local.Requests
 	used.Tokens += local.Tokens
-	if currency != "" && local.SpendMicros != 0 {
-		used.Spend[currency] = used.Spend[currency].Add(decimal.New(local.SpendMicros, -6))
+	if currency == "" {
+		return used, nil
 	}
+	var spendMicros int64
+	err = model.DB.Model(&records.LocalUse{}).
+		Select("COALESCE(SUM(spend_micros), 0)").
+		Where("scope = ? AND subject = ? AND month = ? AND at >= ?", subject.Scope, subject.ID, month, watermark.Add(-SpendLag)).
+		Scan(&spendMicros).Error
+	used.Spend[currency] = used.Spend[currency].Add(decimal.New(spendMicros, -6))
 	return used, err
 }
 
@@ -217,6 +236,68 @@ func count(subject Subject, month string, at time.Time, column string, amount in
 		Columns:   []clause.Column{{Name: "scope"}, {Name: "subject"}, {Name: "month"}, {Name: "at"}},
 		DoUpdates: clause.Assignments(map[string]any{column: gorm.Expr("essera_local_use."+column+" + ?", amount)}),
 	}).Create(&row).Error
+}
+
+// Authorize holds `amount`, the most the request can cost, against every subject with a spend
+// limit, before the request is sent. The hold is written first and the limit checked after, so
+// of two requests racing for the last of a limit at most one passes, on any node. Past a limit
+// nothing stays held: the limit is named ("funds" for a prepaid subject, else "spend") with
+// what that subject could still afford.
+func Authorize(subjects []Subject, month, currency, requestID string, amount decimal.Decimal, now time.Time) (exceeded string, affordable decimal.Decimal, err error) {
+	micros := amount.Shift(6).Ceil().IntPart()
+	var limited []Subject
+	for _, subject := range subjects {
+		if subject.Limits.MonthlySpendLimit != nil {
+			limited = append(limited, subject)
+		}
+	}
+	if micros <= 0 || len(limited) == 0 {
+		return "", decimal.Zero, nil
+	}
+	holds := make([]records.SpendHold, 0, len(limited))
+	for _, subject := range limited {
+		holds = append(holds, records.SpendHold{
+			RequestID: requestID, Scope: subject.Scope, Subject: subject.ID, Month: month,
+			AmountMicros: micros, ExpiresAt: now.Add(HoldFor),
+		})
+	}
+	if err := model.DB.Create(&holds).Error; err != nil {
+		return "", decimal.Zero, err
+	}
+	watermark, err := monthWatermark(month)
+	if err != nil {
+		return "", decimal.Zero, errors.Join(err, ReleaseHold(requestID))
+	}
+	for _, subject := range limited {
+		used, err := usedSince(subject, month, watermark, currency)
+		if err != nil {
+			return "", decimal.Zero, errors.Join(err, ReleaseHold(requestID))
+		}
+		var heldMicros int64
+		err = model.DB.Model(&records.SpendHold{}).
+			Select("COALESCE(SUM(amount_micros), 0)").
+			Where("scope = ? AND subject = ? AND month = ? AND expires_at > ?", subject.Scope, subject.ID, month, now).
+			Scan(&heldMicros).Error
+		if err != nil {
+			return "", decimal.Zero, errors.Join(err, ReleaseHold(requestID))
+		}
+		taken := used.Spend[currency].Add(decimal.New(heldMicros, -6))
+		if taken.GreaterThan(*subject.Limits.MonthlySpendLimit) {
+			exceeded = "spend"
+			if subject.Prepaid {
+				exceeded = "funds"
+			}
+			affordable = decimal.Max(subject.Limits.MonthlySpendLimit.Sub(taken).Add(amount), decimal.Zero)
+			return exceeded, affordable, ReleaseHold(requestID)
+		}
+	}
+	return "", decimal.Zero, nil
+}
+
+// ReleaseHold ends the request's hold: it ended, and what it came to is counted, or it was
+// never sent.
+func ReleaseHold(requestID string) error {
+	return model.DB.Where("request_id = ?", requestID).Delete(&records.SpendHold{}).Error
 }
 
 // Refusal is the code and message a request past `exceeded` is refused with.

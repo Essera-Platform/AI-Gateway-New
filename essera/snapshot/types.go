@@ -193,6 +193,15 @@ type Entitlements struct {
 
 type RatesCatalog struct {
 	Rates []Rate `json:"rates"`
+	// LongContext names the models whose prompt over a number of tokens is billed in the
+	// long-context units; absent from snapshots of an older Console.
+	LongContext []LongContext `json:"long_context"`
+}
+
+type LongContext struct {
+	ProviderKey string `json:"provider_key"`
+	ModelKey    string `json:"model_key"`
+	Above       int64  `json:"above"`
 }
 
 type Rate struct {

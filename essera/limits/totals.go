@@ -78,6 +78,10 @@ func ApplyTotals(body []byte) error {
 		if err != nil || oldest.AsOf.IsZero() {
 			return err
 		}
-		return tx.Where("month = ? AND at < ?", totals.Month, oldest.AsOf.UTC().Truncate(time.Second)).Delete(&records.LocalUse{}).Error
+		if err := tx.Where("expires_at < ?", time.Now()).Delete(&records.SpendHold{}).Error; err != nil {
+			return err
+		}
+		// Kept SpendLag longer than the totals cover, for the spend estimates (usedSince).
+		return tx.Where("month = ? AND at < ?", totals.Month, oldest.AsOf.UTC().Add(-SpendLag).Truncate(time.Second)).Delete(&records.LocalUse{}).Error
 	})
 }
