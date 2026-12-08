@@ -160,6 +160,9 @@ type Organization struct {
 	// Prepaid: its monthly spend limit is what the funds it paid in allow, so reaching it
 	// means the funds are used up.
 	Prepaid bool `json:"prepaid"`
+	// FundsMonth is the month ("YYYY-MM", platform timezone) a prepaid organization's spend
+	// limit was worked out for: its funds less what it spent before that month.
+	FundsMonth *string `json:"funds_month,omitempty"`
 }
 
 type EndUser struct {

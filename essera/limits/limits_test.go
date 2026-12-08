@@ -364,3 +364,68 @@ func TestANewMonthDropsTheLastOnesCounts(t *testing.T) {
 	require.NoError(t, model.DB.Model(&records.LocalUse{}).Where("month = ?", "2026-10").Count(&left).Error)
 	assert.Zero(t, left)
 }
+
+func publishMonth(t *testing.T, month string, at time.Time, subjects string) {
+	t.Helper()
+	body := fmt.Sprintf(`{"environment": "test", "month": %q, "timezone": "UTC", "as_of": %q, "subjects": [%s]}`,
+		month, at.Format(time.RFC3339Nano), subjects)
+	require.NoError(t, limits.ApplyTotals([]byte(body)))
+}
+
+// left is what the subjects' spend limits leave for `month` at `now`.
+func left(t *testing.T, subjects []limits.Subject, month string, now time.Time) string {
+	t.Helper()
+	exceeded, affordable, err := limits.Authorize(subjects, month, "USD", "probe", decimal.RequireFromString("1000"), now, time.Minute)
+	require.NoError(t, err)
+	require.NotEmpty(t, exceeded)
+	return affordable.StringFixed(2)
+}
+
+// Added by Essera, 2026-12: at the turn of the month a prepaid account's new limit is its funds
+// less what the Console had counted before the month. What last month holds or estimates beyond
+// the Console's last totals of that month may be missing from that count, so it takes the
+// funds until it is dropped a month later; what those totals cover is in the count and does
+// not. An account that is not prepaid starts the month from zero.
+func TestLastMonthsSpendBeyondItsTotalsTakesAPrepaidAccountsFunds(t *testing.T) {
+	setup(t)
+	const november, december = "2026-11", "2026-12"
+	limit := snapshot.Entitlements{MonthlySpendLimit: ptr(decimal.RequireFromString("10.00"))}
+	funds := []limits.Subject{{Scope: "customer", ID: "c-1", Limits: limit, Prepaid: true, FundsMonth: december}}
+	spendLimit := customer(limit)
+	lastAsOf := time.Date(2026, 11, 30, 23, 59, 0, 0, time.UTC)
+	straddling := time.Date(2026, 11, 30, 23, 59, 50, 0, time.UTC)
+	midnight := time.Date(2026, 12, 1, 0, 0, 30, 0, time.UTC)
+
+	require.NoError(t, limits.Count(model.DB, funds, november, lastAsOf, 10, "gw-covered", decimal.RequireFromString("3.00")))
+	require.NoError(t, limits.Count(model.DB, funds, november, lastAsOf, 10, "gw-late", decimal.RequireFromString("2.00")))
+	require.NoError(t, limits.Count(model.DB, funds, november, lastAsOf, 10, "gw-unsent", decimal.RequireFromString("1.00")))
+	sent(t, lastAsOf.Add(-time.Minute), "gw-covered")
+	sent(t, lastAsOf.Add(30*time.Second), "gw-late")
+	publishMonth(t, november, lastAsOf, `{"scope": "customer", "id": "c-1", "requests": 1, "tokens": 10, "spend": {"USD": "3.00"}}`)
+	exceeded, _, err := limits.Authorize(funds, november, "USD", "req-straddling", decimal.RequireFromString("0.50"), straddling, 365*24*time.Hour)
+	require.NoError(t, err)
+	require.Empty(t, exceeded)
+
+	publishMonth(t, december, midnight, `{"scope": "customer", "id": "c-1", "requests": 1, "tokens": 10, "spend": {"USD": "0.40"}}`)
+	assert.Equal(t, "6.10", left(t, funds, december, midnight),
+		"10.00 less December's 0.40, November's 2.00 and 1.00 the November totals do not cover, and the 0.50 a request from November still holds")
+	assert.Equal(t, "9.60", left(t, spendLimit, december, midnight), "a monthly spend limit takes December's spend alone")
+
+	require.NoError(t, model.DB.Transaction(func(tx *gorm.DB) error {
+		if err := limits.Count(tx, funds, november, midnight, 10, "gw-straddling", decimal.RequireFromString("0.45")); err != nil {
+			return err
+		}
+		return limits.ReleaseHold(tx, "req-straddling")
+	}))
+	var settled records.SpendEstimate
+	require.NoError(t, model.DB.Where("event_id = ?", "gw-straddling").First(&settled).Error)
+	assert.Equal(t, november, settled.Month, "a request is settled in the month it began, as the Console dates its event")
+	assert.Equal(t, "6.15", left(t, funds, december, midnight), "its 0.45 replaces its 0.50 hold")
+	assert.Equal(t, "3.15", left(t, funds, november, midnight),
+		"a request still running from November is held against November's limit, which predates December's 0.40")
+
+	publishMonth(t, "2027-01", midnight.AddDate(0, 1, 0), "")
+	var kept int64
+	require.NoError(t, model.DB.Model(&records.SpendEstimate{}).Where("month = ?", november).Count(&kept).Error)
+	assert.Zero(t, kept, "two months on, November is in every limit the Console works out")
+}

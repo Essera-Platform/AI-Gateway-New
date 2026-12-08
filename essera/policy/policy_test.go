@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/essera/auth"
 	"github.com/QuantumNous/new-api/essera/limits"
 	"github.com/QuantumNous/new-api/essera/policy"
@@ -151,4 +152,56 @@ func TestAScheduledWindowThatHasBegunIsMaintenance(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, denial.Status)
 	assert.Equal(t, "essera_maintenance", denial.Code)
 	assert.NotEmpty(t, denial.Headers["Retry-After"], "until the window ends")
+}
+
+// Added by Essera, 2026-12: a prepaid account's limit is its funds less what it spent before
+// the month it was worked out for; past midnight an old one would let the funds be spent again.
+func TestAPrepaidAccountWaitsForItsFundsOfTheNewMonth(t *testing.T) {
+	useDatabase(t)
+	t.Setenv("ESSERA_ENVIRONMENT", "test")
+	s := snapshottest.Sample()
+	s.General.DefaultTimezone = "Asia/Shanghai"
+	prepaid := &s.Accounts.Customers[0]
+	prepaid.Prepaid = true
+	prepaid.Entitlements.MonthlySpendLimit = common.GetPointer(decimal.RequireFromString("20.00"))
+	prepaid.FundsMonth = common.GetPointer("2026-11")
+	midnight := time.Date(2026, 11, 30, 16, 0, 5, 0, time.UTC) // 2026-12-01 00:00:05 in Shanghai
+
+	request, denial := policy.Evaluate(caller(s, snapshottest.AdminKeyID), "", "US", midnight.Add(-10*time.Second))
+	require.Nil(t, denial, "the funds were worked out for November")
+	assert.Equal(t, "2026-11", request.Month)
+
+	_, denial = policy.Evaluate(caller(s, snapshottest.AdminKeyID), "", "US", midnight)
+	require.NotNil(t, denial, "November's funds are not December's")
+	assert.Equal(t, http.StatusServiceUnavailable, denial.Status)
+	assert.Equal(t, "essera_funds_refreshing", denial.Code)
+	assert.Equal(t, "This account's prepaid funds are being refreshed for the new month. Retry shortly.", denial.Message)
+	assert.Equal(t, map[string]string{"Retry-After": "30"}, denial.Headers)
+
+	prepaid.FundsMonth = nil
+	_, denial = policy.Evaluate(caller(s, snapshottest.AdminKeyID), "", "US", midnight)
+	require.NotNil(t, denial, "a catalog from a Console that names no month is refused alike")
+	assert.Equal(t, "essera_funds_refreshing", denial.Code)
+
+	_, denial = policy.Evaluate(caller(s, snapshottest.DirectKeyID), "", "US", midnight)
+	assert.Nil(t, denial, "an account that is not prepaid is not held up at midnight")
+
+	prepaid.FundsMonth = common.GetPointer("2026-12")
+	request, denial = policy.Evaluate(caller(s, snapshottest.AdminKeyID), "", "US", midnight)
+	require.Nil(t, denial, "December's funds arrived")
+	assert.Equal(t, "2026-12", request.Month)
+
+	totals := `{"environment": "test", "month": "2026-12", "timezone": "Asia/Shanghai", "as_of": "2026-11-30T16:00:04Z", "subjects": [
+		{"scope": "customer", "id": "` + snapshottest.CustomerID + `", "requests": 2, "tokens": 200, "spend": {"USD": "19.99"}}]}`
+	require.NoError(t, limits.ApplyTotals([]byte(totals)))
+	_, denial = policy.Evaluate(caller(s, snapshottest.AdminKeyID), "", "US", midnight)
+	assert.Nil(t, denial, "within the funds")
+
+	totals = `{"environment": "test", "month": "2026-12", "timezone": "Asia/Shanghai", "as_of": "2026-11-30T16:00:05Z", "subjects": [
+		{"scope": "customer", "id": "` + snapshottest.CustomerID + `", "requests": 3, "tokens": 300, "spend": {"USD": "20.00"}}]}`
+	require.NoError(t, limits.ApplyTotals([]byte(totals)))
+	_, denial = policy.Evaluate(caller(s, snapshottest.AdminKeyID), "", "US", midnight)
+	require.NotNil(t, denial)
+	assert.Equal(t, http.StatusTooManyRequests, denial.Status)
+	assert.Equal(t, "essera_funds_exhausted", denial.Code)
 }

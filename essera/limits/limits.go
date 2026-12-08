@@ -27,6 +27,8 @@ type Subject struct {
 	Limits snapshot.Entitlements
 	// Prepaid: the spend limit is the funds paid in, so reaching it reads "funds".
 	Prepaid bool
+	// FundsMonth is the month a prepaid subject's limit was worked out for; "" when unknown.
+	FundsMonth string
 }
 
 // Month is the calendar month in the platform's timezone, as the Console counts it.
@@ -157,49 +159,79 @@ func (t taken) all() decimal.Decimal { return t.spent().Add(t.held) }
 
 // spendTakenQuery reads all three in one statement, so it sees one moment: a request settled
 // (hold gone, estimate written) or covered by new totals (estimate gone, figure raised) between
-// separate reads would otherwise count nowhere.
+// separate reads would otherwise count nowhere. An estimate is covered by its own month's
+// totals.
 const spendTakenQuery = `
-SELECT t.spend AS console,
-	(SELECT COALESCE(SUM(h.amount_micros), 0) FROM essera_spend_holds h
-		WHERE h.scope = @scope AND h.subject = @subject AND h.month = @month AND h.expires_at > @now) AS held,
-	(SELECT COALESCE(SUM(e.spend_micros), 0) FROM essera_spend_estimates e
-		WHERE e.scope = @scope AND e.subject = @subject AND e.month = @month
-		AND (e.sent_at IS NULL OR e.sent_at >= COALESCE(
-			CASE WHEN t.scope IS NULL
-				THEN (SELECT MAX(m.covers_sent_before) FROM essera_console_totals m WHERE m.month = @month)
-				ELSE t.covers_sent_before END,
-			@never))) AS estimated
-FROM (SELECT 1 AS one) base
-LEFT JOIN essera_console_totals t ON t.scope = @scope AND t.subject = @subject AND t.month = @month`
+SELECT 'console' AS kind, t.spend AS spend, 0 AS micros FROM essera_console_totals t
+	WHERE t.scope = @scope AND t.subject = @subject AND t.month >= @month AND t.month <= @through
+UNION ALL
+SELECT 'held', NULL, COALESCE(SUM(h.amount_micros), 0) FROM essera_spend_holds h
+	WHERE h.scope = @scope AND h.subject = @subject AND h.month >= @since AND h.month <= @through AND h.expires_at > @now
+UNION ALL
+SELECT 'estimated', NULL, COALESCE(SUM(e.spend_micros), 0) FROM essera_spend_estimates e
+	LEFT JOIN essera_console_totals t ON t.scope = e.scope AND t.subject = e.subject AND t.month = e.month
+	WHERE e.scope = @scope AND e.subject = @subject AND e.month >= @since AND e.month <= @through
+	AND (e.sent_at IS NULL OR e.sent_at >= COALESCE(
+		CASE WHEN t.scope IS NULL
+			THEN (SELECT MAX(m.covers_sent_before) FROM essera_console_totals m WHERE m.month = e.month)
+			ELSE t.covers_sent_before END,
+		@never))`
 
+// spendTaken is what the subject's spend limit for `month` has taken. A prepaid subject's limit
+// is its funds less what the Console had counted before the month (the catalog's funds_month),
+// so it also takes what earlier months hold or estimate beyond their own totals, which that
+// count may lack, and, for a request still running from an earlier month, the later months'
+// figures, which its limit predates.
 func spendTaken(db *gorm.DB, subject Subject, month, currency string, now time.Time) (taken, error) {
-	var row struct {
-		Console   *string
-		Held      int64
-		Estimated int64
+	since, through := month, month
+	if subject.Prepaid {
+		since, through = "", "9999-12"
+	}
+	var rows []struct {
+		Kind   string
+		Spend  *string
+		Micros int64
 	}
 	err := db.Raw(spendTakenQuery, map[string]any{
-		"scope": subject.Scope, "subject": subject.ID, "month": month, "now": now.UTC(), "never": time.Time{},
-	}).Scan(&row).Error
+		"scope": subject.Scope, "subject": subject.ID, "month": month, "since": since, "through": through,
+		"now": now.UTC(), "never": time.Time{},
+	}).Scan(&rows).Error
 	if err != nil {
 		return taken{}, err
 	}
-	result := taken{estimated: decimal.New(row.Estimated, -6), held: decimal.New(row.Held, -6)}
-	if row.Console == nil {
-		return result, nil
-	}
-	var spend map[string]string
-	if err := common.UnmarshalJsonStr(*row.Console, &spend); err != nil {
-		return result, err
-	}
-	if amount, ok := spend[currency]; ok {
-		value, err := decimal.NewFromString(amount)
-		if err != nil {
-			return result, err
+	var result taken
+	for _, row := range rows {
+		switch row.Kind {
+		case "held":
+			result.held = decimal.New(row.Micros, -6)
+		case "estimated":
+			result.estimated = decimal.New(row.Micros, -6)
+		case "console":
+			if row.Spend == nil {
+				continue
+			}
+			var spend map[string]string
+			if err := common.UnmarshalJsonStr(*row.Spend, &spend); err != nil {
+				return result, err
+			}
+			amount, ok := spend[currency]
+			if !ok {
+				continue
+			}
+			value, err := decimal.NewFromString(amount)
+			if err != nil {
+				return result, err
+			}
+			result.console = result.console.Add(value)
 		}
-		result.console = value
 	}
 	return result, nil
+}
+
+// FundsCurrent is whether every prepaid subject's limit was worked out for `month`: until the
+// Console publishes the new month's, the old one would let the funds be spent again.
+func FundsCurrent(subjects []Subject, month string) bool {
+	return !slices.ContainsFunc(subjects, func(subject Subject) bool { return subject.Prepaid && subject.FundsMonth != month })
 }
 
 // Reserve counts the request against every subject before it is served, so concurrent
@@ -433,6 +465,14 @@ func SettleHold(tx *gorm.DB, requestID, eventID string, spend decimal.Decimal) e
 	}
 	return ReleaseHold(tx, requestID)
 }
+
+// The refusal of a prepaid account whose limit is not this month's yet, and the seconds its
+// Retry-After header gives.
+const (
+	FundsRefreshingCode    = "essera_funds_refreshing"
+	FundsRefreshingMessage = "This account's prepaid funds are being refreshed for the new month. Retry shortly."
+	FundsRetryAfter        = "30"
+)
 
 // Refusal is the code and message a request past `exceeded` is refused with.
 func Refusal(exceeded string) (code, message string) {
