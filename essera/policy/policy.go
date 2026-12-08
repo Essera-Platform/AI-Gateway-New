@@ -4,7 +4,6 @@
 package policy
 
 import (
-	"github.com/shopspring/decimal"
 	"net/http"
 	"slices"
 	"strconv"
@@ -14,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/essera/configsync"
 	"github.com/QuantumNous/new-api/essera/limits"
 	"github.com/QuantumNous/new-api/essera/snapshot"
+	"github.com/shopspring/decimal"
 )
 
 // Denial is why a request is refused before it reaches a provider.
@@ -42,7 +42,7 @@ type Request struct {
 	ReservedAt    time.Time // when, so an unserved request gives back that count
 	Held          bool      // the most it can cost is held against the spend limits
 	HeldAmount    decimal.Decimal
-	HeldAt        time.Time // when the hold was last made, added to or kept
+	StopKeeping   func() // stops renewing the hold; nil when nothing renews it
 }
 
 // Evaluate applies the policy to an authenticated caller.

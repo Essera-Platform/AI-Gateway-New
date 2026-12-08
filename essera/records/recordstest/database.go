@@ -58,7 +58,7 @@ func connect(t *testing.T, dialector gorm.Dialector) {
 func open(t *testing.T) gorm.Dialector {
 	dsn := strings.TrimSpace(os.Getenv("ESSERA_TEST_POSTGRES_DSN"))
 	if dsn == "" {
-		return sqlite.Open(filepath.Join(t.TempDir(), "gateway.db"))
+		return sqlite.Open(filepath.Join(t.TempDir(), "gateway.db") + "?_txlock=immediate&_pragma=busy_timeout(10000)")
 	}
 	admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/essera/auth"
 	"github.com/QuantumNous/new-api/essera/metering"
 	"github.com/QuantumNous/new-api/essera/policy"
@@ -37,7 +38,7 @@ type kinds struct {
 	channel int
 }
 
-func everyKind(t *testing.T) kinds {
+func everyKind(t *testing.T, published ...func(*snapshot.ProviderModel)) kinds {
 	t.Helper()
 	recordstest.UseDatabase(t, &model.Channel{})
 	tag := "essera/openai"
@@ -57,6 +58,9 @@ func everyKind(t *testing.T) kinds {
 			ID: "sell-" + unit, Kind: "selling", ProviderKey: "openai", ModelKey: "gpt-4o", Unit: unit, PerQuantity: 1,
 			OrganizationID: &customer, Method: "fixed", Amount: &amount, Currency: "USD", EffectiveFrom: from,
 		})
+	}
+	for _, publish := range published {
+		publish(&sample.Providers.Providers[0].Models[0]) // openai's gpt-4o
 	}
 	view := snapshot.NewView(7, sample)
 	previous := snapshot.Current()
@@ -90,7 +94,7 @@ func (k kinds) sending(t *testing.T, id, path, body string, request dto.Request,
 func spentMicros(t *testing.T) int64 {
 	t.Helper()
 	var spent int64
-	require.NoError(t, model.DB.Model(&records.LocalUse{}).Where("scope = ?", "customer").Select("COALESCE(SUM(spend_micros), 0)").Scan(&spent).Error)
+	require.NoError(t, model.DB.Model(&records.SpendEstimate{}).Where("scope = ?", "customer").Select("COALESCE(SUM(spend_micros), 0)").Scan(&spent).Error)
 	return spent
 }
 
@@ -200,4 +204,62 @@ func TestASpeechSessionHoldsAStretchAtATimeAndEndsWhenNoMoreCanBeHeld(t *testing
 	usage.Finished(c, info, ended)
 	assert.Zero(t, heldMicros(t), "the session ended")
 	assert.Equal(t, int64(2_000_000+4_800_000), spentMicros(t), "what it came to is counted")
+}
+
+func TestAFundedCustomerAskingNoOutputIsHeldForWhatTheModelCanWrite(t *testing.T) {
+	maxOutput := func(model *snapshot.ProviderModel) { model.MaxOutputTokens = common.GetPointer(int64(16_384)) }
+	chat := &dto.GeneralOpenAIRequest{Model: "gpt-4o"}
+
+	k := everyKind(t)
+	t.Setenv("ESSERA_ENVIRONMENT", "test")
+	publishSpend(t, k.caller, "49.00")
+	c, info := k.sending(t, "req-unknown", "/v1/chat/completions", `{}`, chat, relayconstant.RelayModeChatCompletions)
+	require.Nil(t, usage.Reserve(c, info))
+	assert.NotNil(t, usage.Sending(c, info, []byte(`{"model":"gpt-4o"}`)),
+		"1.00 is left; without the model's most output from the Console, 128,000 tokens at 12.00 per 1M are held")
+
+	k = everyKind(t, maxOutput)
+	publishSpend(t, k.caller, "49.00")
+	c, info = k.sending(t, "req-cheap", "/v1/chat/completions", `{}`, chat, relayconstant.RelayModeChatCompletions)
+	require.Nil(t, usage.Reserve(c, info))
+	require.Nil(t, usage.Sending(c, info, []byte(`{"model":"gpt-4o"}`)), "16,384 output tokens fit in what is left")
+	assert.Equal(t, promptFloor+16_384*12, heldMicros(t))
+
+	c, info = k.sending(t, "req-huge", "/v1/chat/completions", `{}`, chat, relayconstant.RelayModeChatCompletions)
+	require.Nil(t, usage.Reserve(c, info))
+	require.Nil(t, usage.Sending(c, info, []byte(`{"model":"gpt-4o","max_tokens":100000}`)))
+	assert.Equal(t, 2*(promptFloor+16_384*12), heldMicros(t), "no answer of the model is longer than its most, whatever max_tokens says")
+}
+
+func TestAPromptWithMediaCountedFlatIsHeldForTheContextWindow(t *testing.T) {
+	document := dto.Message{Role: "user", Content: []any{
+		map[string]any{"type": "text", "text": "Summarise"},
+		map[string]any{"type": "file", "file": map[string]any{"filename": "a.pdf", "file_data": "data:application/pdf;base64,JVBERi0="}},
+	}}
+	image := dto.Message{Role: "user", Content: []any{
+		map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64,iVBORw0KGgo="}},
+	}}
+	const output = int64(1_000 * 12)
+	held := func(k kinds, id string, message dto.Message, stream bool) int64 {
+		request := &dto.GeneralOpenAIRequest{Model: "gpt-4o", Messages: []dto.Message{message}}
+		c, info := k.sending(t, id, "/v1/chat/completions", `{}`, request, relayconstant.RelayModeChatCompletions)
+		info.IsStream = stream
+		before := heldMicros(t)
+		require.Nil(t, usage.Reserve(c, info))
+		require.Nil(t, usage.Sending(c, info, []byte(`{"max_tokens":1000}`)))
+		return heldMicros(t) - before
+	}
+
+	k := everyKind(t)
+	assert.Equal(t, int64(2_400_000)+output, held(k, "req-pdf", document, false),
+		"a document is a flat figure in the estimate: the prompt is held for a million tokens, the most any model reads")
+
+	k = everyKind(t, func(model *snapshot.ProviderModel) { model.ContextWindow = common.GetPointer(int64(128_000)) })
+	assert.Equal(t, int64(307_200)+output, held(k, "req-pdf-window", document, false), "or for the model's context window")
+	assert.Equal(t, int64(307_200)+output, held(k, "req-image", image, false), "an image new-api does not measure counts flat too")
+
+	previous := constant.GetMediaToken
+	constant.GetMediaToken = true
+	t.Cleanup(func() { constant.GetMediaToken = previous })
+	assert.Equal(t, promptFloor+output, held(k, "req-image-measured", image, true), "a streamed image is measured: the estimate bounds it")
 }

@@ -60,10 +60,13 @@
       of your billing cycle starts.
     - A **prepaid** account spends from the funds it paid in. Once they are used up, requests are refused with 429
       `essera_funds_exhausted` until a new payment arrives.
-    - Before a request is sent, the most it can cost is held against your spend limit or funds: its prompt, plus
-      `max_tokens` of output (the longest answer a model writes, 128,000 tokens, when you set none). When it ends,
-      the hold is replaced by what it came to. A request whose hold does not fit is refused with 429, and the
-      message says which `max_tokens` would fit. Set `max_tokens` on your requests to keep holds small.
+    - Before a request is sent, the most it can cost is held against your spend limit or funds: its prompt, plus the
+      output it asks the model for (`max_tokens`, `max_completion_tokens` or `max_output_tokens`; when you set none,
+      the most the model writes in one answer). Reasoning settings that need more output than you set are held for
+      what they need. A prompt with a document, audio or video, or with an image in a request that does not stream, is
+      held for the model's whole context window. When the request ends, the hold is replaced by what it came to. A
+      request whose hold does not fit is refused with 429, and the message says which value of your output field would
+      fit. Set it on your requests to keep holds small.
     - Every kind of request is held the same way: an embeddings request for its inputs; a rerank for the search
       units of its documents; an image edit for its images; a video or audio embedding task for the seconds up to
       `end_sec`, or four hours when you set none, until the task ends; a Realtime session a stretch at a time,
@@ -252,10 +255,11 @@
       超出限额的请求会被拒绝并返回 429 `essera_quota_exceeded`，直到您计费周期的下个月开始。
     - **预付费**账户从其已支付的资金中扣费。资金用完后，请求会被拒绝并返回 429
       `essera_funds_exhausted`，直到新的付款到账。
-    - 请求发送前，网关会按其可能产生的最高费用在您的花费限额或资金中预留额度：提示部分，加上 `max_tokens`
-      的输出（未设置时按模型单次回答的最长长度 128,000 个 Token 计算）。请求结束后，预留额度会被实际费用取代。
-      预留额度放不下的请求会被拒绝并返回 429，错误消息会说明多大的 `max_tokens` 可以放下。
-      请在请求中设置 `max_tokens`，以减小预留额度。
+    - 请求发送前，网关会按其可能产生的最高费用在您的花费限额或资金中预留额度：提示部分，加上请求向模型要求的输出
+      （`max_tokens`、`max_completion_tokens` 或 `max_output_tokens`；未设置时按模型单次回答的最长长度计算）。
+      推理设置所需的输出多于您设置的值时，按其所需预留。带有文档、音频或视频的提示，以及非流式请求中带有图像的提示，按模型的完整上下文窗口预留。
+      请求结束后，预留额度会被实际费用取代。预留额度放不下的请求会被拒绝并返回 429，错误消息会说明您的输出字段设为多少可以放下。
+      请在请求中设置该字段，以减小预留额度。
     - 各类请求都以同样的方式预留额度：嵌入请求按其输入预留；重排序按其文档的搜索单元预留；图像编辑按图像数量预留；
       视频或音频嵌入任务按 `end_sec` 之前的秒数预留（未设置时按四小时），直到任务结束；Realtime 会话按时段逐段预留，
       当无法再预留下一段时，会话会以 `error` 事件结束。

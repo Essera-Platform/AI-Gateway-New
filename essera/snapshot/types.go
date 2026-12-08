@@ -115,6 +115,11 @@ type ProviderModel struct {
 	DisplayName string `json:"display_name"`
 	Modality    string `json:"modality"`
 	Status      string `json:"status"`
+	// MaxOutputTokens is the most output one answer of the model can have with this provider,
+	// and ContextWindow the most prompt it reads, in tokens; absent from snapshots of an older
+	// Console, and then the Gateway holds its defaults (essera/usage).
+	MaxOutputTokens *int64 `json:"max_output_tokens,omitempty"`
+	ContextWindow   *int64 `json:"context_window,omitempty"`
 }
 
 type AccountsCatalog struct {

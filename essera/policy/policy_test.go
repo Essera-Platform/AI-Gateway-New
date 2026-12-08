@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/essera/records/recordstest"
 	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/QuantumNous/new-api/essera/snapshot/snapshottest"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -117,7 +118,7 @@ func TestMonthlyLimitsCountEachLevel(t *testing.T) {
 		require.Nil(t, denial)
 		_, err := limits.Reserve(request.Subjects, request.Month, now)
 		require.NoError(t, err)
-		require.NoError(t, limits.Add(request.Subjects, request.Month, now, 100, decimal.Zero))
+		require.NoError(t, limits.Count(model.DB, request.Subjects, request.Month, now, 100, "", decimal.Zero))
 	}
 	_, denial := policy.Evaluate(caller(s, snapshottest.AdminKeyID), "user-1", "US", now)
 	require.NotNil(t, denial, "the end user's two requests are used up")

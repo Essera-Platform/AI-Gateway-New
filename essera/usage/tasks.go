@@ -9,13 +9,12 @@ import (
 	"github.com/QuantumNous/new-api/essera/limits"
 	"github.com/QuantumNous/new-api/essera/policy"
 	"github.com/QuantumNous/new-api/essera/rating"
-	"github.com/QuantumNous/new-api/essera/records"
 	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
-	"gorm.io/gorm/clause"
+	"gorm.io/gorm"
 )
 
 // A customer's asynchronous task is one request to the Console: its submission counts against
@@ -56,7 +55,8 @@ type TaskOutcome struct {
 }
 
 // TaskEnded queues the usage event of a task that ended: the seconds of video or audio it
-// processed, or failed with no units. Queuing it again is a no-op.
+// processed, or failed with no units; in the same transaction its hold is settled. Queuing it
+// again is a no-op.
 func TaskEnded(pending string, outcome TaskOutcome) error {
 	var event Event
 	if err := common.UnmarshalJsonStr(pending, &event); err != nil {
@@ -75,36 +75,38 @@ func TaskEnded(pending string, outcome TaskOutcome) error {
 	default:
 		return errors.New("a task's modality must be video or audio")
 	}
-	body, err := common.Marshal(event)
+	spend, err := taskSpend(event)
 	if err != nil {
 		return err
 	}
-	row := records.OutboxEvent{EventID: event.EventID, Body: string(body), CreatedAt: time.Now().UTC()}
-	if err := model.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
-		return err
-	}
-	return settleTask(event, outcome.FinishedAt)
+	return model.DB.Transaction(func(tx *gorm.DB) error {
+		if _, err := enqueue(tx, event); err != nil {
+			return err
+		}
+		return limits.SettleHold(tx, event.RequestID, event.EventID, spend)
+	})
 }
 
-// settleTask ends the hold the task's submission made: what the task came to is counted
-// against the spend limits it was held for, until the Console's figure replaces it.
-func settleTask(event Event, at time.Time) error {
+// taskSpend is what the task came to, in the currency of the hold its submission made: counted
+// against the spend limits it was held for until the Console's figure replaces it. Zero when it
+// holds nothing.
+func taskSpend(event Event) (decimal.Decimal, error) {
 	currency, held, err := limits.HeldCurrency(event.RequestID)
 	if err != nil || !held {
-		return err
+		return decimal.Zero, err
 	}
-	spend := decimal.Zero
-	if view := snapshot.Current(); view != nil && view.Snapshot != nil {
-		text := func(value *string) string {
-			if value == nil {
-				return ""
-			}
-			return *value
+	view := snapshot.Current()
+	if view == nil || view.Snapshot == nil {
+		return decimal.Zero, nil
+	}
+	text := func(value *string) string {
+		if value == nil {
+			return ""
 		}
-		spend = rating.Billable(view.Snapshot.Rates, rating.Request{
-			Provider: event.Provider, Model: event.Model, At: event.TS, Currency: currency,
-			Buyers: rating.Buyers(event.CustomerID, text(event.TenantID), text(event.EndUserID)),
-		}, event.units())
+		return *value
 	}
-	return limits.SettleHold(event.RequestID, spend, at)
+	return rating.Billable(view.Snapshot.Rates, rating.Request{
+		Provider: event.Provider, Model: event.Model, At: event.TS, Currency: currency,
+		Buyers: rating.Buyers(event.CustomerID, text(event.TenantID), text(event.EndUserID)),
+	}, event.units()), nil
 }
