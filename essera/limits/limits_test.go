@@ -2,6 +2,9 @@ package limits_test
 
 import (
 	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 const month = "2026-11"
@@ -59,18 +63,203 @@ func TestSpendIsTheConsolesFigureInTheAccountsCurrency(t *testing.T) {
 	assert.Empty(t, exceeded, "a re-rating that lowered the spend reopens the account")
 }
 
-func TestTheGatewayComputesNoSpendOfItsOwn(t *testing.T) {
+// Added by Essera, 2026-12: a prepaid account's spend limit is its funds.
+func TestAPrepaidAccountIsRefusedForItsFundsNotALimit(t *testing.T) {
 	setup(t)
-	limit := snapshot.Entitlements{MonthlySpendLimit: ptr(decimal.RequireFromString("0.01"))}
-	subjects := customer(limit)
+	funds := []limits.Subject{{Scope: "customer", ID: "c-1", Prepaid: true,
+		Limits: snapshot.Entitlements{MonthlySpendLimit: ptr(decimal.RequireFromString("135.50"))}}}
 
-	_, err := limits.Reserve(subjects, month, asOf)
+	publish(t, asOf, `{"scope": "customer", "id": "c-1", "requests": 9, "tokens": 900, "spend": {"USD": "135.50"}}`)
+	exceeded, err := limits.Exceeded(funds, month, "USD")
 	require.NoError(t, err)
-	require.NoError(t, limits.Add(subjects, month, asOf, 50_000_000))
+	assert.Equal(t, "funds", exceeded)
+	code, message := limits.Refusal(exceeded)
+	assert.Equal(t, "essera_funds_exhausted", code)
+	assert.Equal(t, "This account's prepaid funds are used up. Top up to continue.", message)
 
+	code, message = limits.Refusal("spend")
+	assert.Equal(t, "essera_quota_exceeded", code, "an account that is not prepaid reads its limit")
+	assert.Equal(t, "This account has reached its monthly spend limit.", message)
+}
+
+// count is a request that finished, counted as usage.Finished counts it.
+func count(t *testing.T, subjects []limits.Subject, eventID, spend string) {
+	t.Helper()
+	require.NoError(t, limits.Count(model.DB, subjects, month, asOf, 10, eventID, decimal.RequireFromString(spend)))
+}
+
+func sent(t *testing.T, at time.Time, eventIDs ...string) {
+	t.Helper()
+	require.NoError(t, limits.Sent(model.DB, eventIDs, at))
+}
+
+func exceeded(t *testing.T, subjects []limits.Subject) string {
+	t.Helper()
 	exceeded, err := limits.Exceeded(subjects, month, "USD")
 	require.NoError(t, err)
-	assert.Empty(t, exceeded, "with no totals yet the spend is zero, however many tokens were served")
+	return exceeded
+}
+
+// Added by Essera, 2026-12: the Gateway's estimate of a request holds a spend limit until the
+// Console's totals cover the request's usage event, which they do once it was sent before
+// their as_of (less a margin for the clocks).
+func TestAnEstimateCountsUntilTheConsolesTotalsCoverItsSentEvent(t *testing.T) {
+	setup(t)
+	subjects := customer(snapshot.Entitlements{MonthlySpendLimit: ptr(decimal.RequireFromString("1.00"))})
+
+	require.NoError(t, limits.Count(model.DB, subjects, month, asOf, 50_000_000, "gw-tokens", decimal.Zero))
+	assert.Empty(t, exceeded(t, subjects), "tokens alone are no spend")
+
+	count(t, subjects, "gw-1", "0.6000001")
+	count(t, subjects, "gw-2", "0.4")
+	assert.Equal(t, "spend", exceeded(t, subjects), "the estimates reach the limit before any figure from the Console")
+
+	sent(t, asOf.Add(-time.Minute), "gw-1")
+	publish(t, asOf, `{"scope": "customer", "id": "c-1", "requests": 1, "tokens": 10, "spend": {"USD": "0.2"}}`)
+	assert.Empty(t, exceeded(t, subjects), "the Console's 0.2 replaces the estimate of the event it holds; the unsent 0.4 adds to it")
+
+	sent(t, asOf.Add(-limits.SentMargin/2), "gw-2")
+	publish(t, asOf.Add(time.Second), `{"scope": "customer", "id": "c-1", "requests": 2, "tokens": 20, "spend": {"USD": "0.61"}}`)
+	assert.Equal(t, "spend", exceeded(t, subjects),
+		"an event sent within the margin before as_of may be missing from the totals: its estimate still counts")
+
+	publish(t, asOf.Add(time.Minute), `{"scope": "customer", "id": "c-1", "requests": 2, "tokens": 20, "spend": {"USD": "0.61"}}`)
+	assert.Empty(t, exceeded(t, subjects), "once the totals cover its sending, the Console's figure stands alone")
+	var left int64
+	require.NoError(t, model.DB.Model(&records.SpendEstimate{}).Count(&left).Error)
+	assert.Zero(t, left, "estimates the totals cover are dropped")
+}
+
+func TestAnEventNeverSentKeepsItsEstimateCountingHoweverFarAheadTheConsoleIs(t *testing.T) {
+	setup(t)
+	subjects := customer(snapshot.Entitlements{MonthlySpendLimit: ptr(decimal.RequireFromString("1.00"))})
+	count(t, subjects, "gw-stuck", "1.00")
+
+	publish(t, asOf.Add(time.Hour), `{"scope": "customer", "id": "c-1", "requests": 0, "tokens": 0, "spend": {"USD": "0"}}`)
+	assert.Equal(t, "spend", exceeded(t, subjects),
+		"the queue refused the event, or the Gateway never sent it: the Console cannot have it, whatever its as_of")
+
+	sent(t, asOf.Add(2*time.Hour), "gw-stuck")
+	publish(t, asOf.Add(2*time.Hour+limits.SentMargin/2), `{"scope": "customer", "id": "c-1", "requests": 0, "tokens": 0, "spend": {"USD": "0"}}`)
+	assert.Equal(t, "spend", exceeded(t, subjects), "sent at last, but not before as_of by the margin")
+
+	publish(t, asOf.Add(3*time.Hour), `{"scope": "customer", "id": "c-1", "requests": 1, "tokens": 10, "spend": {"USD": "0.50"}}`)
+	assert.Empty(t, exceeded(t, subjects), "the totals now hold it, rated at 0.50")
+}
+
+// settle ends a request that came to `spend` as usage.Finished does: its estimate written and
+// its hold released in one transaction.
+func settle(t *testing.T, subjects []limits.Subject, requestID, spend string) {
+	t.Helper()
+	require.NoError(t, model.DB.Transaction(func(tx *gorm.DB) error {
+		if err := limits.Count(tx, subjects, month, asOf, 10, "gw-"+requestID, decimal.RequireFromString(spend)); err != nil {
+			return err
+		}
+		return limits.ReleaseHold(tx, requestID)
+	}))
+}
+
+func TestARequestSettlingOrCoveredByTotalsCountsAtEveryMoment(t *testing.T) {
+	setup(t)
+	now := asOf.Add(time.Minute)
+	var listed []string // the Console lists every customer that spent this month
+	for i := range 20 {
+		id := fmt.Sprintf("c-%d", i)
+		listed = append(listed, fmt.Sprintf(`{"scope": "customer", "id": %q, "requests": 1, "tokens": 10, "spend": {"USD": "0.60"}}`, id))
+		subjects := []limits.Subject{{Scope: "customer", ID: id, Limits: snapshot.Entitlements{MonthlySpendLimit: ptr(decimal.RequireFromString("1.00"))}}}
+		first := fmt.Sprintf("first-%d", i)
+		exceeded, _, err := limits.Authorize(subjects, month, "USD", first, decimal.RequireFromString("0.60"), now, limits.HoldFor)
+		require.NoError(t, err)
+		require.Empty(t, exceeded)
+
+		var group sync.WaitGroup
+		group.Go(func() { settle(t, subjects, first, "0.60") })
+		group.Go(func() {
+			exceeded, _, err := limits.Authorize(subjects, month, "USD", fmt.Sprintf("second-%d", i), decimal.RequireFromString("0.50"), now, limits.HoldFor)
+			assert.NoError(t, err)
+			assert.NotEmpty(t, exceeded, "the first request's 0.60 is held or estimated, never neither")
+		})
+		group.Wait()
+
+		sent(t, now.Add(time.Duration(i)*time.Minute+time.Second), "gw-"+first)
+		group.Go(func() {
+			publish(t, now.Add(time.Duration(i+1)*time.Minute), strings.Join(listed, ","))
+		})
+		group.Go(func() {
+			exceeded, _, err := limits.Authorize(subjects, month, "USD", fmt.Sprintf("third-%d", i), decimal.RequireFromString("0.50"), now, limits.HoldFor)
+			assert.NoError(t, err)
+			assert.NotEmpty(t, exceeded, "the first request's 0.60 is estimated or in the Console's figure, never neither")
+		})
+		group.Wait()
+	}
+}
+
+func held(t *testing.T) int64 {
+	t.Helper()
+	var micros int64
+	require.NoError(t, model.DB.Model(&records.SpendHold{}).Select("COALESCE(SUM(amount_micros), 0)").Scan(&micros).Error)
+	return micros
+}
+
+func TestARequestHoldsTheMostItCanCostAndTheLastOfALimitGoesToOne(t *testing.T) {
+	setup(t)
+	funds := []limits.Subject{
+		{Scope: "partner", ID: "p-1"}, // no spend limit: nothing is held against it
+		{Scope: "customer", ID: "c-1", Prepaid: true, Limits: snapshot.Entitlements{MonthlySpendLimit: ptr(decimal.RequireFromString("1.00"))}},
+	}
+	publish(t, asOf, `{"scope": "customer", "id": "c-1", "requests": 5, "tokens": 50, "spend": {"USD": "0.50"}}`)
+	hold := decimal.RequireFromString("0.30")
+	now := asOf.Add(time.Minute)
+
+	exceeded, _, err := limits.Authorize(funds, month, "USD", "req-a", hold, now, limits.HoldFor)
+	require.NoError(t, err)
+	assert.Empty(t, exceeded)
+	assert.Equal(t, int64(300_000), held(t), "held against the customer only")
+
+	exceeded, affordable, err := limits.Authorize(funds, month, "USD", "req-b", hold, now, limits.HoldFor)
+	require.NoError(t, err)
+	assert.Equal(t, "funds", exceeded, "0.50 spent and 0.30 held leave 0.20")
+	assert.Equal(t, "0.2", affordable.String())
+	assert.Equal(t, int64(300_000), held(t), "a refused request holds nothing")
+
+	settle(t, funds, "req-a", "0.10")
+	exceeded, _, err = limits.Authorize(funds, month, "USD", "req-b", hold, now, limits.HoldFor)
+	require.NoError(t, err)
+	assert.Empty(t, exceeded, "the first came to 0.10 of its 0.30: 0.40 is left")
+
+	exceeded, _, err = limits.Authorize(funds, month, "USD", "req-c", hold, now, limits.HoldFor)
+	require.NoError(t, err)
+	assert.Equal(t, "funds", exceeded)
+	require.NoError(t, limits.KeepHold("req-b", now.Add(limits.HoldFor-time.Second), limits.HoldFor))
+	exceeded, _, err = limits.Authorize(funds, month, "USD", "req-c", hold, now.Add(limits.HoldFor+time.Second), limits.HoldFor)
+	require.NoError(t, err)
+	assert.Equal(t, "funds", exceeded, "a hold kept by its running request still counts past its first expiry")
+	exceeded, _, err = limits.Authorize(funds, month, "USD", "req-c", hold, now.Add(2*limits.HoldFor), limits.HoldFor)
+	require.NoError(t, err)
+	assert.Empty(t, exceeded, "a hold no one keeps stops counting once it expires")
+}
+
+func TestRequestsRacingForTheLastOfALimitNeverPassIt(t *testing.T) {
+	setup(t)
+	subjects := customer(snapshot.Entitlements{MonthlySpendLimit: ptr(decimal.RequireFromString("1.00"))})
+	hold := decimal.RequireFromString("0.30")
+	now := asOf.Add(time.Minute)
+
+	var group sync.WaitGroup
+	var passed atomic.Int64
+	for i := range 12 {
+		group.Go(func() {
+			exceeded, _, err := limits.Authorize(subjects, month, "USD", fmt.Sprintf("race-%d", i), hold, now, limits.HoldFor)
+			assert.NoError(t, err)
+			if exceeded == "" {
+				passed.Add(1)
+			}
+		})
+	}
+	group.Wait()
+
+	assert.Equal(t, int64(3), passed.Load(), "three holds of 0.30 fit in 1.00: three pass, never a fourth")
+	assert.Equal(t, int64(900_000), held(t), "only the requests that passed hold anything")
 }
 
 func TestRequestsAndTokensAreTheConsolesTotalPlusWhatTheGatewayCountedSinceAsOf(t *testing.T) {
@@ -84,7 +273,7 @@ func TestRequestsAndTokensAreTheConsolesTotalPlusWhatTheGatewayCountedSinceAsOf(
 	for _, at := range []time.Time{before, sameSecond} {
 		_, err := limits.Reserve(subjects, month, at)
 		require.NoError(t, err)
-		require.NoError(t, limits.Add(subjects, month, at, 100))
+		require.NoError(t, limits.Count(model.DB, subjects, month, at, 100, "", decimal.Zero))
 	}
 	publish(t, asOf, `{"scope": "customer", "id": "c-1", "requests": 3, "tokens": 700, "spend": {}}`)
 
@@ -94,7 +283,7 @@ func TestRequestsAndTokensAreTheConsolesTotalPlusWhatTheGatewayCountedSinceAsOf(
 
 	_, err = limits.Reserve(subjects, month, after)
 	require.NoError(t, err)
-	require.NoError(t, limits.Add(subjects, month, after, 300))
+	require.NoError(t, limits.Count(model.DB, subjects, month, after, 300, "", decimal.Zero))
 	exceeded, err = limits.Exceeded(subjects, month, "USD")
 	require.NoError(t, err)
 	assert.Equal(t, "tokens", exceeded, "700 published plus 300 served after as_of")
@@ -174,4 +363,69 @@ func TestANewMonthDropsTheLastOnesCounts(t *testing.T) {
 	var left int64
 	require.NoError(t, model.DB.Model(&records.LocalUse{}).Where("month = ?", "2026-10").Count(&left).Error)
 	assert.Zero(t, left)
+}
+
+func publishMonth(t *testing.T, month string, at time.Time, subjects string) {
+	t.Helper()
+	body := fmt.Sprintf(`{"environment": "test", "month": %q, "timezone": "UTC", "as_of": %q, "subjects": [%s]}`,
+		month, at.Format(time.RFC3339Nano), subjects)
+	require.NoError(t, limits.ApplyTotals([]byte(body)))
+}
+
+// left is what the subjects' spend limits leave for `month` at `now`.
+func left(t *testing.T, subjects []limits.Subject, month string, now time.Time) string {
+	t.Helper()
+	exceeded, affordable, err := limits.Authorize(subjects, month, "USD", "probe", decimal.RequireFromString("1000"), now, time.Minute)
+	require.NoError(t, err)
+	require.NotEmpty(t, exceeded)
+	return affordable.StringFixed(2)
+}
+
+// Added by Essera, 2026-12: at the turn of the month a prepaid account's new limit is its funds
+// less what the Console had counted before the month. What last month holds or estimates beyond
+// the Console's last totals of that month may be missing from that count, so it takes the
+// funds until it is dropped a month later; what those totals cover is in the count and does
+// not. An account that is not prepaid starts the month from zero.
+func TestLastMonthsSpendBeyondItsTotalsTakesAPrepaidAccountsFunds(t *testing.T) {
+	setup(t)
+	const november, december = "2026-11", "2026-12"
+	limit := snapshot.Entitlements{MonthlySpendLimit: ptr(decimal.RequireFromString("10.00"))}
+	funds := []limits.Subject{{Scope: "customer", ID: "c-1", Limits: limit, Prepaid: true, FundsMonth: december}}
+	spendLimit := customer(limit)
+	lastAsOf := time.Date(2026, 11, 30, 23, 59, 0, 0, time.UTC)
+	straddling := time.Date(2026, 11, 30, 23, 59, 50, 0, time.UTC)
+	midnight := time.Date(2026, 12, 1, 0, 0, 30, 0, time.UTC)
+
+	require.NoError(t, limits.Count(model.DB, funds, november, lastAsOf, 10, "gw-covered", decimal.RequireFromString("3.00")))
+	require.NoError(t, limits.Count(model.DB, funds, november, lastAsOf, 10, "gw-late", decimal.RequireFromString("2.00")))
+	require.NoError(t, limits.Count(model.DB, funds, november, lastAsOf, 10, "gw-unsent", decimal.RequireFromString("1.00")))
+	sent(t, lastAsOf.Add(-time.Minute), "gw-covered")
+	sent(t, lastAsOf.Add(30*time.Second), "gw-late")
+	publishMonth(t, november, lastAsOf, `{"scope": "customer", "id": "c-1", "requests": 1, "tokens": 10, "spend": {"USD": "3.00"}}`)
+	exceeded, _, err := limits.Authorize(funds, november, "USD", "req-straddling", decimal.RequireFromString("0.50"), straddling, 365*24*time.Hour)
+	require.NoError(t, err)
+	require.Empty(t, exceeded)
+
+	publishMonth(t, december, midnight, `{"scope": "customer", "id": "c-1", "requests": 1, "tokens": 10, "spend": {"USD": "0.40"}}`)
+	assert.Equal(t, "6.10", left(t, funds, december, midnight),
+		"10.00 less December's 0.40, November's 2.00 and 1.00 the November totals do not cover, and the 0.50 a request from November still holds")
+	assert.Equal(t, "9.60", left(t, spendLimit, december, midnight), "a monthly spend limit takes December's spend alone")
+
+	require.NoError(t, model.DB.Transaction(func(tx *gorm.DB) error {
+		if err := limits.Count(tx, funds, november, midnight, 10, "gw-straddling", decimal.RequireFromString("0.45")); err != nil {
+			return err
+		}
+		return limits.ReleaseHold(tx, "req-straddling")
+	}))
+	var settled records.SpendEstimate
+	require.NoError(t, model.DB.Where("event_id = ?", "gw-straddling").First(&settled).Error)
+	assert.Equal(t, november, settled.Month, "a request is settled in the month it began, as the Console dates its event")
+	assert.Equal(t, "6.15", left(t, funds, december, midnight), "its 0.45 replaces its 0.50 hold")
+	assert.Equal(t, "3.15", left(t, funds, november, midnight),
+		"a request still running from November is held against November's limit, which predates December's 0.40")
+
+	publishMonth(t, "2027-01", midnight.AddDate(0, 1, 0), "")
+	var kept int64
+	require.NoError(t, model.DB.Model(&records.SpendEstimate{}).Where("month = ?", november).Count(&kept).Error)
+	assert.Zero(t, kept, "two months on, November is in every limit the Console works out")
 }

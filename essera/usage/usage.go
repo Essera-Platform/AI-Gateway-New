@@ -5,7 +5,6 @@
 package usage
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/essera/limits"
 	"github.com/QuantumNous/new-api/essera/metering"
 	"github.com/QuantumNous/new-api/essera/policy"
+	"github.com/QuantumNous/new-api/essera/rating"
 	"github.com/QuantumNous/new-api/essera/records"
 	"github.com/QuantumNous/new-api/essera/stats"
 	"github.com/QuantumNous/new-api/model"
@@ -24,6 +24,8 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -74,39 +76,69 @@ type Event struct {
 }
 
 // Finished reports a relayed request once its outcome is final. A request that never reached
-// a provider is counted as refused, not reported.
+// a provider is counted as refused, not reported. Its usage event is queued, what it used is
+// counted and its hold released in one transaction, so it counts in one place at every moment;
+// if counting fails, the event is queued alone.
 func Finished(c *gin.Context, info *relaycommon.RelayInfo, apiErr *types.NewAPIError) {
 	value, ok := c.Get(ContextKey)
 	if !ok || c.GetBool(SkipContextKey) {
 		return
 	}
 	request := value.(*policy.Request)
+	stopKeeping(request)
 	now := time.Now()
+	requestID := c.GetString(common.RequestIdKey)
 	if c.GetBool(ProviderNotCalledKey) {
 		release(request)
+		dropHold(requestID, request)
 		return
 	}
 	if info == nil || info.ChannelMeta == nil || info.ChannelId == 0 {
-		if apiErr == nil || apiErr.GetErrorCode() != types.ErrorCode("essera_quota_exceeded") {
+		if apiErr == nil || (apiErr.GetErrorCode() != types.ErrorCode("essera_quota_exceeded") && apiErr.GetErrorCode() != types.ErrorCode("essera_funds_exhausted")) {
 			stats.Denial(now, "model", statusOf(apiErr))
 		}
 		release(request)
+		dropHold(requestID, request)
 		return
 	}
-	event := build(c, request, info, apiErr, now)
-	if apiErr == nil && c.GetBool(taskAcceptedKey) {
-		stats.Request(now, event.Provider, event.Model, event.Status, event.HTTPStatus, time.Duration(event.LatencyMs)*time.Millisecond, event.Retries)
-		return // reported when the task ends
+	if apiErr == nil && textRequest(info) && !c.GetBool(sentKey) {
+		common.SysError(common.LogText("essera: a %T reached a provider on %s without passing the hold", info.Request, c.Request.URL.Path))
 	}
+	event := build(c, request, info, apiErr, now)
 	stats.Request(now, event.Provider, event.Model, event.Status, event.HTTPStatus, time.Duration(event.LatencyMs)*time.Millisecond, event.Retries)
+	if apiErr == nil && c.GetBool(taskAcceptedKey) {
+		request.Held = false // the task runs on: TaskEnded settles its hold
+		return               // reported when the task ends
+	}
 	if apiErr != nil {
 		stats.ProviderError(now, event.Provider, event.Model, event.HTTPStatus, apiErr.Error())
 	}
-	if err := enqueue(event); err != nil {
-		common.SysError(common.LogText("essera: queueing usage event %s: %s", event.EventID, err.Error()))
+	err := model.DB.Transaction(func(tx *gorm.DB) error {
+		queued, err := enqueue(tx, event)
+		if err != nil {
+			return err
+		}
+		if queued {
+			if err := limits.Count(tx, request.Subjects, request.Month, now, event.tokens(), event.EventID, estimate(request, event)); err != nil {
+				return err
+			}
+		} else {
+			common.SysError(common.LogText("essera: usage event %s is already queued; counted once", event.EventID))
+		}
+		if !request.Held {
+			return nil
+		}
+		return limits.ReleaseHold(tx, requestID)
+	})
+	if err == nil {
+		request.Held = false
+		return
 	}
-	if err := limits.Add(request.Subjects, request.Month, now, event.tokens()); err != nil {
-		common.SysError(common.LogText("essera: counting usage of %s: %s", request.Caller.CredentialRef, err.Error()))
+	// The event is what the Console bills: it is written even when counting fails. The hold
+	// then stands for what the request came to until it lapses.
+	common.SysError(common.LogText("essera: ALERT counting usage event %s of %s failed, its spend is held until the hold lapses: %s", event.EventID, request.Caller.CredentialRef, err.Error()))
+	if _, err := enqueue(model.DB, event); err != nil {
+		common.SysError(common.LogText("essera: ALERT usage event %s of %s is lost: %s", event.EventID, request.Caller.CredentialRef, err.Error()))
 	}
 }
 
@@ -168,6 +200,52 @@ func build(c *gin.Context, request *policy.Request, info *relaycommon.RelayInfo,
 }
 
 // tokens is every token of the request, cached or not, as the monthly token limit counts them.
+// estimate is what the request comes to in the account's currency, as essera/rating prices it
+// until the Console's figure arrives.
+func estimate(request *policy.Request, event Event) decimal.Decimal {
+	view := request.Caller.View
+	if view == nil || view.Snapshot == nil {
+		return decimal.Zero
+	}
+	return rating.Billable(view.Snapshot.Rates, priced(request, event.Provider, event.Model, event.TS), event.units())
+}
+
+// priced is the request as essera/rating prices it for one of the providers that may serve it.
+func priced(request *policy.Request, provider, model string, at time.Time) rating.Request {
+	partner := ""
+	if request.Caller.Partner != nil {
+		partner = request.Caller.Partner.ID
+	}
+	return rating.Request{
+		Provider: provider, Model: model, At: at, Currency: request.Currency,
+		Buyers: rating.Buyers(request.Caller.Customer.ID, partner, request.EndUserID),
+	}
+}
+
+// units are what the request measured, by the Console's unit names (usage/units.py MEASURED).
+func (e Event) units() map[string]int64 {
+	units := map[string]int64{
+		"input_tokens":          e.InputUnits,
+		"cache_read_tokens":     e.CacheReadUnits,
+		"cache_write_tokens":    e.CacheWriteUnits,
+		"cache_write_1h_tokens": e.CacheWrite1hUnits,
+		"output_tokens":         e.OutputUnits,
+		"input_images":          e.InputImageUnits,
+		"speech_input_tokens":   e.SpeechInputUnits,
+		"speech_output_tokens":  e.SpeechOutputUnits,
+		"input_texts":           e.InputTextUnits,
+		"input_video_seconds":   e.InputVideoSeconds,
+		"input_audio_seconds":   e.InputAudioSeconds,
+	}
+	if unit, ok := generatedUnit[e.Modality]; ok {
+		units[unit] = e.GeneratedUnits
+	}
+	return units
+}
+
+// generatedUnit is the unit a modality's generated output is billed in (pricing.GENERATED_UNIT).
+var generatedUnit = map[string]string{"image": "images", "video": "video_seconds", "audio": "audio_minutes", "rerank": "search_units"}
+
 func (e Event) tokens() int64 {
 	return e.InputUnits + e.CacheReadUnits + e.CacheWriteUnits + e.CacheWrite1hUnits + e.OutputUnits + e.SpeechInputUnits + e.SpeechOutputUnits
 }
@@ -270,56 +348,13 @@ func outcomeOf(apiErr *types.NewAPIError) string {
 	return "failed"
 }
 
-func enqueue(event Event) error {
+// enqueue writes the event to the outbox; queued is false when it already was.
+func enqueue(tx *gorm.DB, event Event) (queued bool, err error) {
 	body, err := common.Marshal(event)
 	if err != nil {
-		return err
+		return false, err
 	}
 	row := records.OutboxEvent{EventID: event.EventID, Body: string(body), CreatedAt: time.Now().UTC()}
-	result := model.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return errors.New("an event with this id is already queued")
-	}
-	return nil
-}
-
-// Reserve counts a request a customer sent to relay against the request quotas, before its
-// first attempt; past a quota it is refused. A model listing, or a request new-api refuses
-// before relay, never reaches here and is not counted.
-func Reserve(c *gin.Context) *types.NewAPIError {
-	value, ok := c.Get(ContextKey)
-	if !ok {
-		return nil
-	}
-	request := value.(*policy.Request)
-	if request.Reserved {
-		return nil
-	}
-	at := time.Now()
-	exceeded, err := limits.Reserve(request.Subjects, request.Month, at)
-	if err != nil {
-		common.SysError(common.LogText("essera: reserving a request of %s: %s", request.Caller.CredentialRef, err.Error()))
-		return types.NewErrorWithStatusCode(errors.New("The gateway cannot check this account's limits right now."), types.ErrorCode("essera_unavailable"), http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
-	}
-	if exceeded != "" {
-		stats.Denial(time.Now(), "quota", http.StatusTooManyRequests)
-		return types.NewErrorWithStatusCode(errors.New("This account has reached its monthly "+exceeded+" limit."), types.ErrorCode("essera_quota_exceeded"), http.StatusTooManyRequests, types.ErrOptionWithSkipRetry())
-	}
-	request.Reserved, request.ReservedAt = true, at
-	return nil
-}
-
-// release gives back the reservation of a request that reached no provider: the Console has
-// no record of it, so it does not count.
-func release(request *policy.Request) {
-	if !request.Reserved {
-		return
-	}
-	if err := limits.Release(request.Subjects, request.Month, request.ReservedAt); err != nil {
-		common.SysError(common.LogText("essera: releasing a request of %s: %s", request.Caller.CredentialRef, err.Error()))
-	}
-	request.Reserved = false
+	result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
+	return result.RowsAffected > 0, result.Error
 }

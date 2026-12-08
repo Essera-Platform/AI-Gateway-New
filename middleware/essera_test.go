@@ -375,3 +375,43 @@ func TestAPersonDeletesOnlyTheirOwnKeys(t *testing.T) {
 	assert.False(t, c.IsAborted(), recorder.Body.String())
 	assert.Len(t, outbox(t), 1, "and no credential.revoked is sent for it")
 }
+
+// Added by Essera, 2026-12: the Responses WebSocket runs outside controller.Relay, so its calls
+// would be neither held nor reported; a managed gateway serves it to no key.
+func TestAPrepaidCustomerGetsNoResponsesWebSocket(t *testing.T) {
+	users := esseraPeople(t)
+	created, err := keys.Create(users[snapshottest.UserSub], "Production", 0, time.Now())
+	require.NoError(t, err)
+	s := snapshottest.Sample()
+	s.Accounts.Customers[0].Prepaid = true
+	s.Accounts.Credentials = append(s.Accounts.Credentials, snapshot.Credential{
+		Kind: snapshot.CredentialAPIKey, KeyID: created.KeyID, KeySHA256: keys.Digest(created.Key), CustomerID: snapshottest.CustomerID,
+		PersonID: snapshottest.UserPersonID, ExpiresAt: &created.ExpiresAt,
+	})
+	snapshot.Activate(snapshot.NewView(4, s))
+	sentBefore := len(outbox(t))
+
+	reached := false
+	engine := gin.New()
+	engine.GET("/v1/responses", TokenAuth(), func(c *gin.Context) { reached = true })
+	for name, header := range map[string][2]string{
+		"key in Authorization":          {"Authorization", "Bearer " + created.Key},
+		"key in the WebSocket protocol": {"Sec-WebSocket-Protocol", "realtime, openai-insecure-api-key." + created.Key},
+	} {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
+		request.Header.Set("Connection", "Upgrade")
+		request.Header.Set("Upgrade", "websocket")
+		request.Header.Set("CF-IPCountry", "US")
+		request.Header.Set(header[0], header[1])
+		engine.ServeHTTP(recorder, request)
+
+		assert.Equal(t, http.StatusNotFound, recorder.Code, name)
+		assert.Contains(t, recorder.Body.String(), "essera_not_available", name)
+	}
+	assert.False(t, reached, "the WebSocket is never opened")
+	var holds int64
+	require.NoError(t, model.DB.Model(&records.SpendHold{}).Count(&holds).Error)
+	assert.Zero(t, holds)
+	assert.Len(t, outbox(t), sentBefore, "nothing was served, so nothing is reported")
+}

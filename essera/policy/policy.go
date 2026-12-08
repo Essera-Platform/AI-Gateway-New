@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/essera/configsync"
 	"github.com/QuantumNous/new-api/essera/limits"
 	"github.com/QuantumNous/new-api/essera/snapshot"
+	"github.com/shopspring/decimal"
 )
 
 // Denial is why a request is refused before it reaches a provider.
@@ -39,6 +40,9 @@ type Request struct {
 	Headers       map[string]string
 	Reserved      bool      // counted against the request quotas, once it went to relay
 	ReservedAt    time.Time // when, so an unserved request gives back that count
+	Held          bool      // the most it can cost is held against the spend limits
+	HeldAmount    decimal.Decimal
+	StopKeeping   func() // stops renewing the hold; nil when nothing renews it
 }
 
 // Evaluate applies the policy to an authenticated caller.
@@ -59,12 +63,17 @@ func Evaluate(caller *auth.Caller, endUserID, country string, now time.Time) (*R
 	request.Currency = view.Currency(effective)
 	request.Month = limits.Month(view, now)
 	request.Subjects = subjects(caller, request.EndUser)
+	if !limits.FundsCurrent(request.Subjects, request.Month) {
+		return nil, &Denial{Status: http.StatusServiceUnavailable, Code: limits.FundsRefreshingCode, Reason: "unavailable",
+			Message: limits.FundsRefreshingMessage, Headers: map[string]string{"Retry-After": limits.FundsRetryAfter}}
+	}
 	exceeded, err := limits.Exceeded(request.Subjects, request.Month, request.Currency)
 	if err != nil {
 		return nil, &Denial{Status: http.StatusServiceUnavailable, Code: "essera_unavailable", Reason: "unavailable", Message: "The gateway cannot check this account's limits right now."}
 	}
 	if exceeded != "" {
-		return nil, &Denial{Status: http.StatusTooManyRequests, Code: "essera_quota_exceeded", Reason: "quota", Message: "This account has reached its monthly " + exceeded + " limit."}
+		code, message := limits.Refusal(exceeded)
+		return nil, &Denial{Status: http.StatusTooManyRequests, Code: code, Reason: "quota", Message: message}
 	}
 	request.AllowedModels = allowedModels(view, effective)
 	return request, nil
@@ -121,9 +130,9 @@ func statuses(caller *auth.Caller, endUserID string, request *Request) *Denial {
 func subjects(caller *auth.Caller, endUser *snapshot.EndUser) []limits.Subject {
 	var all []limits.Subject
 	if caller.Partner != nil {
-		all = append(all, limits.Subject{Scope: "partner", ID: caller.Partner.ID, Limits: caller.Partner.Entitlements})
+		all = append(all, limits.Subject{Scope: "partner", ID: caller.Partner.ID, Limits: caller.Partner.Entitlements, Prepaid: caller.Partner.Prepaid, FundsMonth: fundsMonth(caller.Partner)})
 	}
-	all = append(all, limits.Subject{Scope: "customer", ID: caller.Customer.ID, Limits: caller.Customer.Entitlements})
+	all = append(all, limits.Subject{Scope: "customer", ID: caller.Customer.ID, Limits: caller.Customer.Entitlements, Prepaid: caller.Customer.Prepaid, FundsMonth: fundsMonth(caller.Customer)})
 	if caller.Credential != nil {
 		all = append(all, limits.Subject{Scope: "credential", ID: caller.CredentialRef, Limits: caller.Credential.Limits})
 	}
@@ -181,4 +190,11 @@ func allowedModels(view *snapshot.View, effective snapshot.Entitlements) map[str
 		}
 	}
 	return allowed
+}
+
+func fundsMonth(organization *snapshot.Organization) string {
+	if organization.FundsMonth == nil {
+		return ""
+	}
+	return *organization.FundsMonth
 }

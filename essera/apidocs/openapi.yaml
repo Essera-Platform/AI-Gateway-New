@@ -57,6 +57,21 @@ info:
     - **Monthly limits** on requests, tokens and spend are set by Essera for your account, and may be set for each
       user and key as well. A request past a limit is refused with 429 `essera_quota_exceeded` until the next month
       of your billing cycle starts.
+    - A **prepaid** account spends from the funds it paid in. Once they are used up, requests are refused with 429
+      `essera_funds_exhausted` until a new payment arrives. When a new month starts in the platform's timezone, the
+      funds are worked out again for it; until they are, usually seconds after midnight, requests are refused with 503
+      `essera_funds_refreshing` and `Retry-After: 30`. Retry after that many seconds.
+    - Before a request is sent, the most it can cost is held against your spend limit or funds: its prompt, plus the
+      output it asks the model for (`max_tokens`, `max_completion_tokens` or `max_output_tokens`; when you set none,
+      the most the model writes in one answer). Reasoning settings that need more output than you set are held for
+      what they need. A prompt with a document, audio or video, or with an image in a request that does not stream, is
+      held for the model's whole context window. When the request ends, the hold is replaced by what it came to. A
+      request whose hold does not fit is refused with 429, and the message says which value of your output field would
+      fit. Set it on your requests to keep holds small.
+    - Every kind of request is held the same way: an embeddings request for its inputs; a rerank for the search
+      units of its documents; an image edit for its images; a video or audio embedding task for the seconds up to
+      `end_sec`, or four hours when you set none, until the task ends; a Realtime session a stretch at a time,
+      and it ends with an `error` event once another stretch cannot be covered.
     - A request is counted when the Gateway takes it, and given back if it reaches no model. Its tokens are counted
       when it ends. Cached prompt tokens, read or written, count as prompt tokens.
     - **Prices** per model are on the **Model Square**. Your **Usage Logs** and **Dashboard** show every request, its
@@ -84,8 +99,10 @@ info:
     | 404 | `essera_not_available` | The endpoint is not offered on the Essera Gateway. |
     | 413 | `read_request_body_failed` | The request body is larger than the Gateway accepts. |
     | 429 | `essera_quota_exceeded` | Your account has reached its monthly requests, tokens or spend limit. |
+    | 429 | `essera_funds_exhausted` | Your account is prepaid and its funds are used up; top up to continue. |
     | 429 | `essera_provider_rate_limited` | The model's request rate per minute is reached; retry in a minute. |
     | 429 | `rate_limit_exceeded`, `quota_exceeded` | The model provider throttled the request; retry later. |
+    | 503 | `essera_funds_refreshing` | Your account is prepaid and its funds are being refreshed for the new month; retry after the seconds in `Retry-After`. |
     | 503 | `essera_maintenance` | The Gateway is in maintenance. `Retry-After` says when to retry, when the end is known. |
     | 503 | `essera_unavailable` | The Gateway cannot check your key or limits right now; retry shortly. |
     | 503 | (none) | No provider can serve the model right now. |

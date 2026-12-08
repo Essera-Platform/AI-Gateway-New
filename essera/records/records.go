@@ -42,13 +42,16 @@ type ConsoleTotal struct {
 	Tokens   int64
 	Spend    string    `gorm:"type:text"` // JSON object of currency to decimal string
 	AsOf     time.Time `gorm:"index"`     // every request in these totals was recorded before it
+	// CoversSentBefore is AsOf less a margin for the clocks: every usage event this Gateway sent
+	// before it is in these totals.
+	CoversSentBefore time.Time
 }
 
 func (ConsoleTotal) TableName() string { return "essera_console_totals" }
 
 // LocalUse counts the requests one subject was admitted for, and the tokens of the requests that
 // finished, in one second; the Console's totals do not hold them yet when the second is at or
-// after their as_of. Measurement only, never money.
+// after their as_of. Measurement only, never money: spend is SpendEstimate.
 type LocalUse struct {
 	Scope    string    `gorm:"primaryKey;type:varchar(16)"`
 	Subject  string    `gorm:"primaryKey;type:varchar(400)"`
@@ -59,6 +62,37 @@ type LocalUse struct {
 }
 
 func (LocalUse) TableName() string { return "essera_local_use" }
+
+// SpendEstimate is what one finished request comes to for one subject, in the account's
+// currency and in millionths, as essera/rating estimates it. It counts until the Console's
+// totals cover its usage event: until the event was sent (SentAt) before their
+// CoversSentBefore. An event never sent keeps its estimate counting.
+type SpendEstimate struct {
+	EventID     string `gorm:"primaryKey;type:varchar(160)"`
+	Scope       string `gorm:"primaryKey;type:varchar(16)"`
+	Subject     string `gorm:"type:varchar(400);index:idx_essera_spend_estimates_subject,priority:2"`
+	Month       string `gorm:"type:varchar(7);index:idx_essera_spend_estimates_subject,priority:1"`
+	SpendMicros int64
+	SentAt      *time.Time `gorm:"index"`
+}
+
+func (SpendEstimate) TableName() string { return "essera_spend_estimates" }
+
+// SpendHold is the most a request in flight can cost, held against one subject's spend limit
+// from before the request is sent until it ends: when its answer does, or, for a task that
+// runs on after its submission is answered, when the task does. A hold a crashed node never
+// released stops counting at ExpiresAt.
+type SpendHold struct {
+	RequestID    string `gorm:"primaryKey;type:varchar(128)"`
+	Scope        string `gorm:"primaryKey;type:varchar(16)"`
+	Subject      string `gorm:"type:varchar(400);index:idx_essera_spend_holds_subject,priority:2"`
+	Month        string `gorm:"type:varchar(7);index:idx_essera_spend_holds_subject,priority:1"`
+	AmountMicros int64
+	Currency     string    `gorm:"type:varchar(3)"`
+	ExpiresAt    time.Time `gorm:"index"`
+}
+
+func (SpendHold) TableName() string { return "essera_spend_holds" }
 
 // ProviderMinute counts the attempts sent to one provider in one minute, for the provider's
 // rate limit across every Gateway node.
@@ -176,6 +210,6 @@ func Migrate() error {
 	if err := model.DB.Migrator().DropTable("essera_usage_counters"); err != nil {
 		return err
 	}
-	return model.DB.AutoMigrate(&ConfigVersion{}, &OutboxEvent{}, &ConsoleTotal{}, &LocalUse{}, &ProviderMinute{}, &RequestStat{}, &ProviderError{},
+	return model.DB.AutoMigrate(&ConfigVersion{}, &OutboxEvent{}, &ConsoleTotal{}, &LocalUse{}, &SpendEstimate{}, &SpendHold{}, &ProviderMinute{}, &RequestStat{}, &ProviderError{},
 		&PersonUser{}, &Key{}, &CognitoSession{}, &SignInAttempt{}, &EmbeddingTask{})
 }

@@ -1,10 +1,11 @@
 // Package recordstest gives a test its own database with the Essera tables: PostgreSQL, the
-// database the fork runs on, when ESSERA_TEST_POSTGRES_DSN names one; SQLite in memory
-// otherwise.
+// database the fork runs on, when ESSERA_TEST_POSTGRES_DSN names one (keyword or URL form);
+// SQLite in memory otherwise.
 package recordstest
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,12 +59,20 @@ func connect(t *testing.T, dialector gorm.Dialector) {
 func open(t *testing.T) gorm.Dialector {
 	dsn := strings.TrimSpace(os.Getenv("ESSERA_TEST_POSTGRES_DSN"))
 	if dsn == "" {
-		return sqlite.Open(filepath.Join(t.TempDir(), "gateway.db"))
+		return sqlite.Open(filepath.Join(t.TempDir(), "gateway.db") + "?_txlock=immediate&_pragma=busy_timeout(10000)")
 	}
 	admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
 	schema := fmt.Sprintf("essera_test_%d", time.Now().UnixNano())
 	require.NoError(t, admin.Exec("CREATE SCHEMA "+schema).Error)
 	t.Cleanup(func() { admin.Exec("DROP SCHEMA " + schema + " CASCADE") })
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		parsed, err := url.Parse(dsn)
+		require.NoError(t, err)
+		query := parsed.Query()
+		query.Set("search_path", schema)
+		parsed.RawQuery = query.Encode()
+		return postgres.Open(parsed.String())
+	}
 	return postgres.Open(dsn + " search_path=" + schema)
 }
