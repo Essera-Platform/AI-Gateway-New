@@ -77,7 +77,8 @@ type Event struct {
 
 // Finished reports a relayed request once its outcome is final. A request that never reached
 // a provider is counted as refused, not reported. Its usage event is queued, what it used is
-// counted and its hold released in one transaction, so it counts in one place at every moment.
+// counted and its hold released in one transaction, so it counts in one place at every moment;
+// if counting fails, the event is queued alone.
 func Finished(c *gin.Context, info *relaycommon.RelayInfo, apiErr *types.NewAPIError) {
 	value, ok := c.Get(ContextKey)
 	if !ok || c.GetBool(SkipContextKey) {
@@ -129,11 +130,16 @@ func Finished(c *gin.Context, info *relaycommon.RelayInfo, apiErr *types.NewAPIE
 		}
 		return limits.ReleaseHold(tx, requestID)
 	})
-	if err != nil {
-		common.SysError(common.LogText("essera: recording usage event %s of %s: %s", event.EventID, request.Caller.CredentialRef, err.Error()))
+	if err == nil {
+		request.Held = false
 		return
 	}
-	request.Held = false
+	// The event is what the Console bills: it is written even when counting fails. The hold
+	// then stands for what the request came to until it lapses.
+	common.SysError(common.LogText("essera: ALERT counting usage event %s of %s failed, its spend is held until the hold lapses: %s", event.EventID, request.Caller.CredentialRef, err.Error()))
+	if _, err := enqueue(model.DB, event); err != nil {
+		common.SysError(common.LogText("essera: ALERT usage event %s of %s is lost: %s", event.EventID, request.Caller.CredentialRef, err.Error()))
+	}
 }
 
 func build(c *gin.Context, request *policy.Request, info *relaycommon.RelayInfo, apiErr *types.NewAPIError, now time.Time) Event {

@@ -224,6 +224,19 @@ func TestAReplayedEventIsQueuedOnce(t *testing.T) {
 	assert.Len(t, queued(t), 1)
 }
 
+// Added by Essera, 2026-12: the usage event is what the Console bills, so a failure to count
+// the request here never loses it.
+func TestAnEventIsQueuedWhenCountingFails(t *testing.T) {
+	s := serve(t, "user-1")
+	require.NoError(t, model.DB.Migrator().DropTable(&records.LocalUse{}))
+
+	usage.Finished(s.context, s.info, nil)
+
+	events := queued(t)
+	require.Len(t, events, 1)
+	assert.Equal(t, "gw-req-1", events[0].EventID)
+}
+
 func TestTheLastRequestOfAQuotaGoesToOneRequestAndAnUnservedOneGivesItBack(t *testing.T) {
 	s := serve(t, "user-1") // the end user's quota is 2; this request holds one
 	admitted := func() *gin.Context {
