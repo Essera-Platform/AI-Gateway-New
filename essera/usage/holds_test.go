@@ -225,10 +225,33 @@ func TestAFundedCustomerAskingNoOutputIsHeldForWhatTheModelCanWrite(t *testing.T
 	require.Nil(t, usage.Sending(c, info, []byte(`{"model":"gpt-4o"}`)), "16,384 output tokens fit in what is left")
 	assert.Equal(t, promptFloor+16_384*12, heldMicros(t))
 
-	c, info = k.sending(t, "req-huge", "/v1/chat/completions", `{}`, chat, relayconstant.RelayModeChatCompletions)
+	c, info = k.sending(t, "req-small", "/v1/chat/completions", `{}`, chat, relayconstant.RelayModeChatCompletions)
+	require.Nil(t, usage.Reserve(c, info))
+	require.Nil(t, usage.Sending(c, info, []byte(`{"model":"gpt-4o","max_tokens":500}`)))
+	assert.Equal(t, 2*promptFloor+(16_384+500)*12, heldMicros(t), "an output named below the model's most is held as named")
+}
+
+// Added by Essera, 2026-12: an output the caller names above the model's published most is
+// what a provider that honours it bills, so it is held, not cut to the published figure.
+func TestAnOutputNamedAboveThePublishedMostIsHeldAsNamed(t *testing.T) {
+	maxOutput := func(model *snapshot.ProviderModel) { model.MaxOutputTokens = common.GetPointer(int64(16_384)) }
+	chat := &dto.GeneralOpenAIRequest{Model: "gpt-4o", MaxTokens: common.GetPointer(uint(100_000))}
+
+	k := everyKind(t, maxOutput)
+	t.Setenv("ESSERA_ENVIRONMENT", "test")
+	c, info := k.sending(t, "req-huge", "/v1/chat/completions", `{}`, chat, relayconstant.RelayModeChatCompletions)
 	require.Nil(t, usage.Reserve(c, info))
 	require.Nil(t, usage.Sending(c, info, []byte(`{"model":"gpt-4o","max_tokens":100000}`)))
-	assert.Equal(t, 2*(promptFloor+16_384*12), heldMicros(t), "no answer of the model is longer than its most, whatever max_tokens says")
+	assert.Equal(t, promptFloor+100_000*12, heldMicros(t))
+
+	k = everyKind(t, maxOutput)
+	publishSpend(t, k.caller, "49.00")
+	c, info = k.sending(t, "req-huge-2", "/v1/chat/completions", `{}`, chat, relayconstant.RelayModeChatCompletions)
+	require.Nil(t, usage.Reserve(c, info))
+	refused := usage.Sending(c, info, []byte(`{"model":"gpt-4o","max_tokens":100000}`))
+	require.NotNil(t, refused, "1.20 of output does not fit in what is left, though 16,384 tokens would")
+	assert.Equal(t, http.StatusTooManyRequests, refused.StatusCode)
+	assert.Contains(t, refused.Error(), "Set max_tokens to")
 }
 
 func TestAPromptWithMediaCountedFlatIsHeldForTheContextWindow(t *testing.T) {

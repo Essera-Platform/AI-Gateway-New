@@ -182,8 +182,9 @@ var answerPaths = []string{"n", "generationConfig.candidateCount", "generationCo
 
 // textAsked bounds a text request by the attempt about to be sent. `body` is what the provider
 // receives, after every conversion: a max_tokens raised for a reasoning budget, a model suffix
-// or thinking, or filled with a default, is the one held. A body that names no output is
-// answered with the model's most, the Console's max_output_tokens for it or DefaultMaxOutput.
+// or thinking, or filled with a default, is the one held, even above the model's most. A body
+// that names no output is held for the model's most, the Console's max_output_tokens for it or
+// DefaultMaxOutput.
 // A prompt with attachments new-api counts with a flat figure (documents, audio, video, and
 // images it does not measure) is held for the model's context window.
 func textAsked(info *relaycommon.RelayInfo, request *policy.Request, body []byte) asking {
@@ -204,11 +205,10 @@ func textAsked(info *relaycommon.RelayInfo, request *policy.Request, body []byte
 			ask.answers = max(ask.answers, value.Int())
 		}
 	}
+	// A named output above the published most is still held: a provider that honours it, such
+	// as with a beta header raising the output, bills it.
 	if output <= 0 {
 		output = bounds.maxOutput
-	}
-	if bounds.published {
-		output = min(output, bounds.maxOutput)
 	}
 	ask.raised = asked > 0 && output > asked
 	ask.output = output * ask.answers
@@ -267,12 +267,10 @@ func unmeasuredMedia(info *relaycommon.RelayInfo) bool {
 }
 
 // modelBounds are the most output one answer of a model can have and the most prompt it reads,
-// with any provider that may serve it. published is true when the Console gave the output for
-// every one of them.
+// with any provider that may serve it.
 type modelBounds struct {
 	maxOutput     int64
 	contextWindow int64
-	published     bool
 }
 
 func modelBoundsOf(request *policy.Request, modelKey string) modelBounds {
@@ -304,7 +302,7 @@ func modelBoundsOf(request *policy.Request, modelKey string) modelBounds {
 		}
 	}
 	if outputs == len(tags) {
-		bounds.maxOutput, bounds.published = output, true
+		bounds.maxOutput = output
 	}
 	if windows == len(tags) {
 		bounds.contextWindow = window
