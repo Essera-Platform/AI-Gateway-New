@@ -9,6 +9,7 @@ Essera adds identifiers and never removes upstream ones. The rules for Issues an
 - **CI:** GitHub Actions workflows build the backend and frontend images, push them to Amazon ECR and deploy them to the `essera-dev` ECS cluster. The upstream workflows are kept in `.github/workflows-disabled/`.
 - **Dockerfiles:** `Dockerfile.backend` and `Dockerfile.frontend`. The frontend is an nginx image that proxies the API and relay paths to the backend.
 - **Observability:** OpenTelemetry export from the backend (`pkg/telemetry`) and Grafana Faro in the web frontend.
+- **Dependabot:** `.github/dependabot.yml` updates Go modules, the web's bun packages, the Docker base images and GitHub Actions once a month, grouped, minor and patch only (2026-12).
 
 ## 2026-11 — Integration with the Essera Operations Console
 
