@@ -1,5 +1,5 @@
 # Modified by Essera, 2026-12: Go modules, Docker base images and GitHub Actions added; monthly,
-# grouped, minor and patch only (major upgrades come with upstream merges).
+# grouped, minor and patch only: major upgrades of Go modules and web packages come with upstream merges.
 version: 2
 updates:
   - package-ecosystem: "bun"
@@ -9,6 +9,9 @@ updates:
     commit-message:
       prefix: "deps"
     open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       security:
         applies-to: security-updates
@@ -29,6 +32,8 @@ updates:
     ignore:
       - dependency-name: "github.com/waffo-com/*"
       - dependency-name: "github.com/go-webauthn/*"
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       security:
         applies-to: security-updates
