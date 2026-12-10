@@ -44,7 +44,7 @@
     "@scalar/api-reference-react": "0.9.102",
     "@tanstack/react-query": "^5.108.6",
     "@tanstack/react-router": "^1.171.0",
-    "@tanstack/react-table": "^8.21.3",
+    "@tanstack/react-table": "^9.3.1",
     "@tanstack/react-virtual": "^3.14.32",
     "@visactor/react-vchart": "^2.2.2",
     "@visactor/vchart": "^2.2.2",
