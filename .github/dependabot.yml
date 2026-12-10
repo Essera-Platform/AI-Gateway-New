@@ -12,6 +12,8 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Upstream's icon wrapper (src/lib/lobe-icon.tsx) imports its internal paths; new-api moves it.
+      - dependency-name: "@lobehub/icons"
     groups:
       security:
         applies-to: security-updates
