@@ -24,9 +24,11 @@ updates:
     commit-message:
       prefix: "deps"
     open-pull-requests-limit: 2
-    # Upstream's payment SDKs move with upstream's own code (service/waffo_*.go); new-api updates them.
+    # Libraries upstream's own code is written against (Waffo payments in service/waffo_*.go, passkeys
+    # in controller/passkey.go) move with new-api, not here.
     ignore:
       - dependency-name: "github.com/waffo-com/*"
+      - dependency-name: "github.com/go-webauthn/*"
     groups:
       security:
         applies-to: security-updates
