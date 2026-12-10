@@ -10,6 +10,9 @@ updates:
       prefix: "deps"
     open-pull-requests-limit: 2
     groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
       web:
         patterns: ["*"]
         update-types: ["minor", "patch"]
@@ -25,6 +28,9 @@ updates:
     ignore:
       - dependency-name: "github.com/waffo-com/*"
     groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
       go:
         patterns: ["*"]
         update-types: ["minor", "patch"]
@@ -43,6 +49,9 @@ updates:
       - dependency-name: "oven/bun"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
       base-images:
         patterns: ["*"]
 
@@ -54,5 +63,8 @@ updates:
       prefix: "deps"
     open-pull-requests-limit: 2
     groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
       actions:
         patterns: ["*"]
