@@ -28,12 +28,12 @@ describe('the dashboard’s figures for a window', () => {
   it('shows a micro amount to six decimals and a larger one to cents', async () => {
     serve([{ created_at: 1795082400, quota: 105 }])
     render(<LogStatCards />)
-    expect((await card('Total Quota')).getByText('$0.00021')).toBeVisible()
+    expect(await (await card('Total Quota')).findByText('$0.00021')).toBeVisible()
     cleanup()
 
     serve([{ created_at: 1795082400, quota: 1234567 }])
     render(<LogStatCards />)
-    expect((await card('Total Quota')).getByText('$2.47')).toBeVisible()
+    expect(await (await card('Total Quota')).findByText('$2.47')).toBeVisible()
   })
 
   it('adds up the cache reads and writes the Console measured', async () => {
@@ -53,8 +53,8 @@ describe('the dashboard’s figures for a window', () => {
     ])
     render(<LogStatCards />)
 
-    expect((await card('Cache Read')).getByText('57')).toBeVisible()
-    expect((await card('Cache Write')).getByText('30')).toBeVisible()
+    expect(await (await card('Cache Read')).findByText('57')).toBeVisible()
+    expect(await (await card('Cache Write')).findByText('30')).toBeVisible()
   })
 
   it('gives each other unit measured in the window a card, and none to units without any', async () => {
@@ -72,8 +72,8 @@ describe('the dashboard’s figures for a window', () => {
     ])
     render(<LogStatCards />)
 
-    expect((await card('Search unit')).getByText('5')).toBeVisible()
-    expect((await card('Video input')).getByText('90 seconds')).toBeVisible()
+    expect(await (await card('Search unit')).findByText('5')).toBeVisible()
+    expect(await (await card('Video input')).findByText('90 seconds')).toBeVisible()
     expect(screen.queryByRole('group', { name: 'Image' })).toBeNull()
     expect(screen.queryByRole('group', { name: 'Input' })).toBeNull()
   })
@@ -82,7 +82,7 @@ describe('the dashboard’s figures for a window', () => {
     serve([{ created_at: 1795082400, token_used: 100, count: 2 }])
     render(<LogStatCards />)
 
-    await card('Total Tokens')
+    await (await card('Total Tokens')).findByText('100')
     const titles = screen
       .getAllByRole('group')
       .map((group) => group.getAttribute('aria-label'))
