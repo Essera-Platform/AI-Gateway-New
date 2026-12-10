@@ -26,6 +26,7 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
 
+  # The toolchains stay on the versions go.mod and the web build target; only patch releases.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
@@ -33,6 +34,11 @@ updates:
     commit-message:
       prefix: "deps"
     open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "golang"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "oven/bun"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       base-images:
         patterns: ["*"]
