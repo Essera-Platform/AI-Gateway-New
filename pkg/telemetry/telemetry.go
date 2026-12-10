@@ -181,15 +181,15 @@ func (t *Telemetry) Middleware() gin.HandlerFunc {
 			}
 			var record otellog.Record
 			record.SetTimestamp(time.Now())
-			record.SetBody(otellog.StringValue("HTTP request completed"))
+			record.SetBody(attribute.StringValue("HTTP request completed"))
 			record.SetSeverity(otellog.SeverityInfo)
 			if status >= http.StatusInternalServerError {
 				record.SetSeverity(otellog.SeverityError)
 			} else if status >= http.StatusBadRequest {
 				record.SetSeverity(otellog.SeverityWarn)
 			}
-			record.AddAttributes(otellog.String("http.request.method", method), otellog.String("http.route", route),
-				otellog.Int("http.response.status_code", status), otellog.Float64("http.server.request.duration", elapsed.Seconds()))
+			record.AddAttributes(attribute.String("http.request.method", method), attribute.String("http.route", route),
+				attribute.Int("http.response.status_code", status), attribute.Float64("http.server.request.duration", elapsed.Seconds()))
 			t.logger.Emit(ctx, record)
 			span.End()
 		}()
