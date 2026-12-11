@@ -61,14 +61,16 @@ func RelayPath(path string) bool {
 //   - content the Console does not publish: the About page, the site notice and the uptime
 //     status; and the public rankings and ratio config, worked out from every customer's
 //     traffic and prices;
-//   - a new-api key's quota and logs (/api/usage/token, /api/log/token): the Console holds them.
+//   - a new-api key's quota and logs (/api/usage/token, /api/log/token): the Console holds them;
+//   - new-api's setup wizard, which creates a root user: a managed gateway initializes itself
+//     (essera/bootstrap) and has no root user.
 var closedPaths = regexp.MustCompile(strings.Join([]string{
 	`^/(mj|suno)(/|$)`, `^/[^/]+/mj/`, `^/v1/(video|videos|tasks)(/|$)`, `^/api/(mj|task)(/|$)`,
 	`^/api/oauth/`, `^/api/(verification|reset_password|user/reset)/?$`,
 	`^/api/user/(topup|amount|pay|stripe|creem|waffo|waffo-pancake|aff|aff_transfer|epay|checkin)(/|$)`,
 	`^/api/(stripe|creem|waffo|waffo-pancake)/webhook(/|$)`, `^/api/(subscription|redemption)(/|$)`,
 	`^/api/(about|notice|uptime/status|rankings|ratio_config)/?$`,
-	`^/api/usage/token(/|$)`, `^/api/log/token/?$`,
+	`^/api/usage/token(/|$)`, `^/api/log/token/?$`, `^/api/setup/?$`,
 }, "|"))
 
 // personClosed are a signed-in person's account settings that Cognito or the Console own, or

@@ -522,3 +522,13 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | File | Change |
 | --- | --- |
 | `essera/bridge/telemetry.go`, `bridge_test.go` | Availability and failed requests without the customer's malformed requests |
+
+## A managed gateway initializes itself, with no root user (2026-12)
+
+- **Setup:** new-api's setup wizard let whoever opened a fresh gateway first create its root user. A managed gateway now records itself initialized at start (self-use and demo modes off) and needs no root user, since the Console administers it; `/api/setup` (GET and POST) is closed and the `/setup` page redirects home.
+
+| File | Change |
+| --- | --- |
+| `essera/bootstrap/bootstrap.go`, `bootstrap_test.go` | The setup record and options at start; `constant.Setup` on every node |
+| `essera/managed/managed.go`, `managed_test.go` | `/api/setup` closed |
+| `web/src/features/essera/menu.ts`, `__tests__/menu.test.ts`, `web/src/routes/__root.tsx` | `/setup` closed; no setup check on a managed gateway |
