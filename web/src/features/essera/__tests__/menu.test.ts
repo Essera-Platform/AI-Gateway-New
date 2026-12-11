@@ -29,6 +29,7 @@ describe('Pages the Console owns on a managed gateway', () => {
 describe('Public pages a managed gateway does not serve', () => {
   it.each([
     ['/about', true],
+    ['/setup', true],
     ['/rankings', true],
     ['/sign-up', true],
     ['/register', true],
