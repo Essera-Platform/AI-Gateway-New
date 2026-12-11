@@ -3,9 +3,11 @@ package bridge
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/essera/configsync"
+	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/QuantumNous/new-api/model"
 )
 
@@ -16,9 +18,9 @@ type TestResult struct {
 	Message   string
 }
 
-// RunChannelTest calls a provider through its channel with a minimal request of the service
-// user; the controller package sets it (new-api's channel test lives there).
-var RunChannelTest func(ctx context.Context, channel *model.Channel) TestResult
+// RunChannelTest calls a provider through its channel with a minimal chat request of the
+// service user to testModel; the controller package sets it (new-api's channel test lives there).
+var RunChannelTest func(ctx context.Context, channel *model.Channel, testModel string) TestResult
 
 // TestProvider calls the provider the Console names with its configured key (M02-C07).
 func TestProvider(ctx context.Context, providerKey string) TestResult {
@@ -31,7 +33,36 @@ func TestProvider(ctx context.Context, providerKey string) TestResult {
 	}
 	testCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return RunChannelTest(testCtx, &channel)
+	return RunChannelTest(testCtx, &channel, ConnectionTestModel(snapshot.Current(), providerKey))
+}
+
+// ConnectionTestModel is the model a connection test sends its chat request to: an active text
+// model of the provider, Amazon's own first on Bedrock, since they need no Marketplace
+// agreement. new-api would take the channel's first model, which may take no chat request
+// (a speech or embedding model). Empty when the provider has no active text model.
+func ConnectionTestModel(view *snapshot.View, providerKey string) string {
+	if view == nil || view.Snapshot == nil || view.Snapshot.Providers == nil {
+		return ""
+	}
+	for _, provider := range view.Snapshot.Providers.Providers {
+		if provider.Key != providerKey {
+			continue
+		}
+		chosen := ""
+		for _, m := range provider.Models {
+			if m.Status != snapshot.StatusActive || m.Modality != "text" {
+				continue
+			}
+			if strings.HasPrefix(m.Key, "amazon.") {
+				return m.Key
+			}
+			if chosen == "" {
+				chosen = m.Key
+			}
+		}
+		return chosen
+	}
+	return ""
 }
 
 // ListChannelModels asks a provider which models its key may call, through the channel's own

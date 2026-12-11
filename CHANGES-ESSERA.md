@@ -532,3 +532,12 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | `essera/bootstrap/bootstrap.go`, `bootstrap_test.go` | The setup record and options at start; `constant.Setup` on every node |
 | `essera/managed/managed.go`, `managed_test.go` | `/api/setup` closed |
 | `web/src/features/essera/menu.ts`, `__tests__/menu.test.ts`, `web/src/routes/__root.tsx` | `/setup` closed; no setup check on a managed gateway |
+
+## A connection test asks a text model (2026-12)
+
+- **Connection test:** the Console's "Run connection test" sent its chat request to the channel's first model, which on Bedrock can be a speech or embedding model that takes no chat request ("This action doesn't support the model that you provided"). It now asks an active text model of the provider from the Console's configuration, Amazon's own first on Bedrock (no Marketplace agreement).
+
+| File | Change |
+| --- | --- |
+| `essera/bridge/tests.go`, `bridge_test.go` | `ConnectionTestModel`; the test passes it on |
+| `controller/essera.go` | The channel test takes the model it is given |

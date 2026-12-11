@@ -337,13 +337,13 @@ func runEsseraModelProbe(ctx context.Context, channel *model.Channel, request pr
 
 // runEsseraChannelTest tests a provider's channel as the Essera service user: one minimal
 // request with the configured key, reporting success, latency and the provider's error.
-func runEsseraChannelTest(ctx context.Context, channel *model.Channel) bridge.TestResult {
+func runEsseraChannelTest(ctx context.Context, channel *model.Channel, testModel string) bridge.TestResult {
 	var user model.User
 	if err := model.DB.Select("id").Where("username = ?", bootstrap.ServiceUsername).First(&user).Error; err != nil {
 		return bridge.TestResult{Message: "The Gateway's service user is missing."}
 	}
 	started := time.Now()
-	result := testChannel(ctx, channel, user.Id, "", "", false)
+	result := testChannel(ctx, channel, user.Id, testModel, "", false)
 	latency := time.Since(started)
 	switch {
 	case result.localErr != nil:
