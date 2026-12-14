@@ -541,3 +541,12 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | --- | --- |
 | `essera/bridge/tests.go`, `bridge_test.go` | `ConnectionTestModel`; the test passes it on |
 | `controller/essera.go` | The channel test takes the model it is given |
+
+## Each model once in the Model Square (2026-12)
+
+- **Model Square:** a model two providers serve under keys of their own ("claude-fable-5" at Anthropic, "anthropic.claude-fable-5" on Bedrock) was listed twice. It is now listed once, by the first provider that offers it to the reader: two providers' models are the same model when they share a key or a display name, compared without case, hyphens or spacing ("GPT 5.4" and "GPT-5.4"). The landing page's model count counts them the same way.
+
+| File | Change |
+| --- | --- |
+| `essera/snapshot/view.go`, `view_test.go` | `ModelSet`; `Catalog` counts with it |
+| `controller/essera_pages.go`, `essera_pages_test.go` | The Model Square lists with it |

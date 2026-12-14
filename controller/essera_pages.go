@@ -570,7 +570,8 @@ type esseraPricing struct {
 // them, and each model's availability and speed as the Console measured them; a person who is
 // not active sees none. A guest, or an operator, sees the active models of the active providers
 // without prices or metrics. While the Console is down there are neither.
-// No provider is named: a model offered by several is listed once, by the first that offers it.
+// No provider is named: a model offered by several, under one key or under each provider's own
+// (snapshot.ModelSet), is listed once, by the first that offers it to the reader.
 func esseraPricingList(c *gin.Context) {
 	view := snapshot.Current()
 	var person *snapshot.Person
@@ -609,20 +610,22 @@ func esseraPricingList(c *gin.Context) {
 		read.Wait()
 	}
 	models := []esseraPricing{}
-	listed := map[string]bool{}
+	listed := snapshot.NewModelSet()
 	if view != nil {
 		for _, provider := range view.Providers() {
 			if provider.Status != snapshot.StatusActive {
 				continue
 			}
 			for _, providerModel := range provider.Models {
-				if providerModel.Status != snapshot.StatusActive || listed[providerModel.Key] {
+				if providerModel.Status != snapshot.StatusActive {
 					continue
 				}
 				if available != nil && !slices.Contains(available[providerModel.Key], configsync.TagPrefix+provider.Key) {
 					continue
 				}
-				listed[providerModel.Key] = true
+				if !listed.Add(providerModel) {
+					continue
+				}
 				prices := slices.Clone(byModel[provider.Key+"/"+providerModel.Key])
 				for i := range prices {
 					prices[i].Provider = ""
