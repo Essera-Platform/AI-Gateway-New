@@ -566,3 +566,11 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | `essera/consoleapi/consoleapi.go`, `controller/essera_pages.go`, `controller/essera.go`, `essera_pages_test.go` | Public names on the pages; the usage filter by every key |
 | `controller/model.go` | `/v1/models` lists public names only |
 | `relay/channel/aws/relay-aws.go`, `essera_converse.go`, `adaptor.go` | Answers name the requested model |
+
+## Providers projected again at start (2026-12)
+
+- **Start-up:** the master projects the active version's providers into channels again when it starts, so a release that changes the projection (such as the public names above) applies at once instead of at the Console's next version.
+
+| File | Change |
+| --- | --- |
+| `essera/configsync/apply.go`, `configsync_test.go`, `essera/essera.go` | `Reproject` on the master at start |

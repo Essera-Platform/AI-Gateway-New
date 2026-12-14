@@ -96,6 +96,19 @@ func TestBedrocksChannelAnswersToThePublicNames(t *testing.T) {
 	assert.Empty(t, projected["essera/openai"].GetModelMapping(), "OpenAI's keys are their public names")
 }
 
+func TestTheMasterProjectsTheActiveVersionAgainAtStart(t *testing.T) {
+	setup(t)
+	apply(t, 3, snapshottest.WithBedrockKeys(snapshottest.Sample()))
+	require.NoError(t, model.DB.Model(&model.Channel{}).Where("tag = ?", "essera/bedrock").
+		Updates(map[string]any{"models": "anthropic.claude-sonnet,gpt-4o", "model_mapping": ""}).Error) // projected by an older release
+
+	require.NoError(t, configsync.Reproject())
+
+	bedrock := channels(t)["essera/bedrock"]
+	assert.Equal(t, "anthropic.claude-sonnet,gpt-4o,claude-sonnet", bedrock.Models)
+	assert.JSONEq(t, `{"claude-sonnet":"anthropic.claude-sonnet"}`, bedrock.GetModelMapping())
+}
+
 func TestAnthropicInAUSRegionKeepsToUSInference(t *testing.T) {
 	setup(t)
 	s := snapshottest.Sample()
