@@ -37,3 +37,15 @@ func TestAModelIsFoundByItsKeyOrItsPublicName(t *testing.T) {
 	assert.Equal(t, []string{"gpt-4o"}, view.ModelKeys("gpt-4o"), "one key, though two providers serve it")
 	assert.Equal(t, []string{"unknown"}, view.ModelKeys("unknown"))
 }
+
+func TestPublicNamesReplaceEveryProviderKeyInAText(t *testing.T) {
+	s := snapshottest.WithBedrockKeys(snapshottest.Sample())
+	s.Providers.Providers[1].Models = append(s.Providers.Providers[1].Models,
+		snapshot.ProviderModel{Key: "anthropic.claude-sonnet-4", Status: snapshot.StatusActive})
+	names := snapshot.NewView(1, s).PublicNames()
+
+	assert.Equal(t, `{"model":"claude-sonnet","id":"claude-sonnet-4","by":"claude-sonnet"}`,
+		names.Replace(`{"model":"anthropic.claude-sonnet","id":"anthropic.claude-sonnet-4","by":"us.anthropic.claude-sonnet"}`),
+		"the longest key first, and behind a geography")
+	assert.Equal(t, "gpt-4o claude-sonnet", names.Replace("gpt-4o claude-sonnet"), "public names stay")
+}

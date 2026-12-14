@@ -602,15 +602,24 @@ func TestTheLandingReadsThePlatformMetricsOnceAMinuteAndNothingWhileTheConsoleIs
 func TestPeopleSeeAModelByItsPublicName(t *testing.T) {
 	console, users := consolePages(t)
 	snapshot.Activate(snapshot.NewView(4, snapshottest.WithBedrockKeys(snapshottest.Sample())))
-	console.on("GET /internal/v1/prices", http.StatusOK, `{"data":[]}`)
-	console.on("GET /internal/v1/model-metrics", http.StatusOK, `{"data":[]}`)
+	console.on("GET /internal/v1/prices", http.StatusOK, `{"data":[{"provider":"bedrock","model":"anthropic.claude-sonnet",
+		"unit":"input_tokens","amount":"3.00","per_quantity":1000000,"currency":"USD"}]}`)
+	console.on("GET /internal/v1/model-metrics", http.StatusOK, `{"data":[{"provider":"bedrock","model":"anthropic.claude-sonnet",
+		"availability_24h":99.5,"traffic_requests_24h":1,"probe_requests_24h":1,"checked_at":"2026-11-20T10:00:00Z"}]}`)
 	console.on("GET /internal/v1/usage", http.StatusOK, `{"data":[{"ts":"2026-11-19T10:00:00Z","provider":"bedrock",
 		"model":"anthropic.claude-sonnet","modality":"text","input_units":1,"output_units":1,"generated_units":0,"status":"succeeded"}],
 		"total":1,"page":1,"page_size":20}`)
 
 	square := page(t, users[snapshottest.AdminSub], http.MethodGet, "/api/pricing", "", GetPricing, "/api/pricing")
 	assert.Contains(t, square.raw, `"model_name":"claude-sonnet"`)
-	assert.NotContains(t, square.raw, snapshottest.BedrockClaudeKey, "Bedrock's key names Bedrock")
+	assert.Contains(t, square.raw, `"amount":"3.00"`)
+	assert.Contains(t, square.raw, `"availability_24h":99.5`)
+	assert.NotContains(t, square.raw, snapshottest.BedrockClaudeKey, "Bedrock's key names Bedrock, also in prices and metrics")
+
+	providerLists := page(t, users[snapshottest.AdminSub], http.MethodGet, "/api/models", "", DashboardListModels, "/api/models")
+	assert.Equal(t, `{"data":{},"success":true}`, providerLists.raw, "new-api's model lists by provider name the providers")
+	_, listed := esseraListedModel(&gin.Context{}, snapshottest.BedrockClaudeKey)
+	assert.False(t, listed, "a provider's id is no model of /v1/models")
 
 	assert.Equal(t, []string{"claude-sonnet", "gpt-4o"}, esseraAvailableModels(users[snapshottest.AdminSub]))
 

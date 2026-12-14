@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 )
@@ -60,4 +61,45 @@ func (v *View) ModelKeys(name string) []string {
 		return []string{name}
 	}
 	return keys
+}
+
+// PublicNames replaces every provider key of the catalog that is not its public name, also
+// behind a Bedrock geography ("us.anthropic.claude-fable-5"), with the public name, longest
+// first so no key is cut short by another it starts with.
+func (v *View) PublicNames() *strings.Replacer {
+	v.publicNamesOnce.Do(func() {
+		var olds []string
+		names := map[string]string{}
+		for _, provider := range v.Providers() {
+			for _, model := range provider.Models {
+				name := PublicName(model.Key)
+				if name == model.Key {
+					continue
+				}
+				names[model.Key] = name
+				for _, prefix := range geographyPrefixes {
+					names[prefix+strings.TrimPrefix(model.Key, geographyPrefixOf(model.Key))] = name
+				}
+			}
+		}
+		for old := range names {
+			olds = append(olds, old)
+		}
+		slices.SortFunc(olds, func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) })
+		pairs := make([]string, 0, 2*len(olds))
+		for _, old := range olds {
+			pairs = append(pairs, old, names[old])
+		}
+		v.publicNames = strings.NewReplacer(pairs...)
+	})
+	return v.publicNames
+}
+
+func geographyPrefixOf(key string) string {
+	for _, prefix := range geographyPrefixes {
+		if strings.HasPrefix(key, prefix) {
+			return prefix
+		}
+	}
+	return ""
 }

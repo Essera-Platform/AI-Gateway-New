@@ -574,3 +574,18 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | File | Change |
 | --- | --- |
 | `essera/configsync/apply.go`, `configsync_test.go`, `essera/essera.go` | `Reproject` on the master at start |
+
+## No provider model id anywhere a person looks (2026-12)
+
+- **Relay answers:** on a managed gateway every answer of a relay route (`/v1`, the Playground, the Gemini and Anthropic formats, embedding tasks) has each provider model id of the catalog, also behind a Bedrock geography, replaced with its public name (`middleware.EsseraPublicNames`, `snapshot.View.PublicNames`), whatever the provider or new-api put in the body or stream; such answers go without a Content-Length. Operators' pages are left as they are.
+- **Named explicitly:** an answer names the model by its public name also when the request used a Bedrock id; so do Nova Sonic's session events (WebSocket, outside the writer) and an embedding task. The Model Square's prices and metrics name the public name.
+- **Errors:** a provider's error has its model ids as public names and AWS resource names (ARNs, which carry the account) as "the model".
+- **Model lists:** `/api/models` (new-api's lists by provider) is empty for a person; `/v1/models/{id}` answers only the caller's public names.
+
+| File | Change |
+| --- | --- |
+| `middleware/essera_public_names.go`, `_test.go`, `router/relay-router.go` | The relay answer writer |
+| `essera/snapshot/names.go`, `view.go`, `names_test.go` | `PublicNames` |
+| `essera/providernames/providernames.go`, `_test.go` | Model ids and ARNs in errors |
+| `relay/channel/aws/essera_caching.go`, `essera_sonic.go`, `essera/embeddingtasks/embeddingtasks.go` | Public names in answers, sessions and tasks |
+| `controller/essera_pages.go`, `controller/essera.go`, `controller/model.go`, `essera_pages_test.go` | Prices and metrics; `/api/models`; `/v1/models/{id}` |
