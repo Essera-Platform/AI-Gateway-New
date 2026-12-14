@@ -159,7 +159,13 @@ func esseraUserLogs(c *gin.Context, person *snapshot.Person) {
 		common.ApiSuccess(c, pageInfo)
 		return
 	}
-	filter := consoleapi.UsageFilter{Window: consoleWindow(c), Model: c.Query("model_name"), Page: pageInfo.Page, PageSize: pageInfo.PageSize}
+	filter := consoleapi.UsageFilter{Window: consoleWindow(c), Page: pageInfo.Page, PageSize: pageInfo.PageSize}
+	if name := c.Query("model_name"); name != "" {
+		filter.Models = []string{name}
+		if view := snapshot.Current(); view != nil {
+			filter.Models = view.ModelKeys(name)
+		}
+	}
 	names := keyNames(c.GetInt("id"))
 	if name := c.Query("token_name"); name != "" {
 		for keyID, keyName := range names {
@@ -190,7 +196,7 @@ func esseraUserLogs(c *gin.Context, person *snapshot.Person) {
 
 func consoleLog(id int, row consoleapi.UsageRow, keyNames, people map[string]string, ownEmail string) model.Log {
 	log := model.Log{
-		Id: id, CreatedAt: row.TS.Unix(), Type: model.LogTypeConsume, ModelName: row.Model,
+		Id: id, CreatedAt: row.TS.Unix(), Type: model.LogTypeConsume, ModelName: snapshot.PublicName(row.Model),
 		PromptTokens: int(row.InputUnits), CompletionTokens: int(row.OutputUnits), Username: ownEmail,
 	}
 	if row.Status != "succeeded" {
@@ -284,7 +290,7 @@ func esseraQuotaDates(c *gin.Context, person *snapshot.Person) {
 	for _, row := range series.Rows {
 		dates = append(dates, esseraQuotaData{
 			QuotaData: model.QuotaData{
-				ModelName: row.Model, CreatedAt: row.TS.Unix(), Count: int(row.Requests), TokenUsed: int(row.Tokens()),
+				ModelName: snapshot.PublicName(row.Model), CreatedAt: row.TS.Unix(), Count: int(row.Requests), TokenUsed: int(row.Tokens()),
 				CacheReadTokens: row.CacheReadUnits, CacheCreationTokens: row.Written(), Quota: quotaOf(spendIn(row.Spend, currency)),
 			},
 			Units: row.Units,
@@ -637,14 +643,15 @@ func esseraPricingList(c *gin.Context) {
 					metrics = &unnamed
 				}
 				models = append(models, esseraPricing{
-					Pricing:       model.Pricing{ModelName: providerModel.Key, EnableGroup: []string{}},
+					Pricing:       model.Pricing{ModelName: snapshot.PublicName(providerModel.Key), EnableGroup: []string{}},
 					DisplayName:   providerModel.DisplayName,
 					ModelType:     providerModel.Modality,
 					EsseraPrices:  prices,
 					EsseraMetrics: metrics,
 					Params:        modelparams.Of(providerModel.Key, providerModel.Modality),
 
-					TemporarilyUnavailable: availability.TemporarilyUnavailable(providerModel.Key),
+					TemporarilyUnavailable: availability.TemporarilyUnavailable(providerModel.Key) ||
+						availability.TemporarilyUnavailable(snapshot.PublicName(providerModel.Key)),
 				})
 			}
 		}

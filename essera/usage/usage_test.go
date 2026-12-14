@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/essera/policy"
 	"github.com/QuantumNous/new-api/essera/records"
 	"github.com/QuantumNous/new-api/essera/records/recordstest"
+	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/QuantumNous/new-api/essera/snapshot/snapshottest"
 	"github.com/QuantumNous/new-api/essera/usage"
 	"github.com/QuantumNous/new-api/model"
@@ -239,4 +240,17 @@ func TestTheLastRequestOfAQuotaGoesToOneRequestAndAnUnservedOneGivesItBack(t *te
 
 	usage.Finished(second, &relaycommon.RelayInfo{}, nil) // it reached no provider
 	assert.Nil(t, usage.Reserve(third), "the unserved request gave its unit back")
+}
+
+func TestARequestByAPublicNameIsReportedByTheProvidersKey(t *testing.T) {
+	recordstest.UseDatabase(t, &model.Channel{})
+	tag := "essera/bedrock"
+	channel := model.Channel{Tag: &tag, Name: "Bedrock", Key: "ref", Models: "claude-sonnet", Group: "essera"}
+	require.NoError(t, model.DB.Create(&channel).Error)
+	view := snapshot.NewView(7, snapshottest.WithBedrockKeys(snapshottest.Sample()))
+	info := &relaycommon.RelayInfo{OriginModelName: "claude-sonnet", ChannelMeta: &relaycommon.ChannelMeta{ChannelId: channel.Id}}
+
+	assert.Equal(t, snapshottest.BedrockClaudeKey, usage.ModelKey(view, info), "the Console prices Bedrock's key")
+	info.OriginModelName = snapshottest.BedrockClaudeKey
+	assert.Equal(t, snapshottest.BedrockClaudeKey, usage.ModelKey(view, info))
 }

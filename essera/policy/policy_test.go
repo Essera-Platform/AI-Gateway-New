@@ -150,3 +150,18 @@ func TestAScheduledWindowThatHasBegunIsMaintenance(t *testing.T) {
 	assert.Equal(t, "essera_maintenance", denial.Code)
 	assert.NotEmpty(t, denial.Headers["Retry-After"], "until the window ends")
 }
+
+func TestAModelIsAllowedByItsPublicNameOnEveryProviderThatServesIt(t *testing.T) {
+	useDatabase(t)
+	s := snapshottest.WithBedrockKeys(snapshottest.Sample())
+	s.Regions = snapshot.Regions{}
+	s.Providers.Providers[0].Models = append(s.Providers.Providers[0].Models,
+		snapshot.ProviderModel{Key: "claude-sonnet", DisplayName: "Claude Sonnet", Modality: "text", Status: snapshot.StatusActive})
+
+	request, denial := policy.Evaluate(caller(s, snapshottest.DirectKeyID), "", "", now)
+
+	require.Nil(t, denial)
+	assert.ElementsMatch(t, []string{"essera/openai", "essera/bedrock"}, request.AllowedModels["claude-sonnet"],
+		"OpenAI's own key and Bedrock's by its public name")
+	assert.Equal(t, []string{"essera/bedrock"}, request.AllowedModels[snapshottest.BedrockClaudeKey], "Bedrock's key still answers")
+}

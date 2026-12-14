@@ -78,6 +78,24 @@ func TestApplyProjectsProvidersIntoChannels(t *testing.T) {
 	assert.Equal(t, int64(3), snapshot.Current().Version)
 }
 
+func TestBedrocksChannelAnswersToThePublicNames(t *testing.T) {
+	setup(t)
+	s := snapshottest.WithBedrockKeys(snapshottest.Sample())
+	bedrock := &s.Providers.Providers[1]
+	bedrock.Models = append(bedrock.Models,
+		snapshot.ProviderModel{Key: "us.amazon.nova-pro-v1:0", DisplayName: "Nova Pro", Modality: "text", Status: snapshot.StatusActive},
+		snapshot.ProviderModel{Key: "amazon.nova-pro-v1:0", DisplayName: "Nova Pro", Modality: "text", Status: snapshot.StatusActive})
+
+	apply(t, 3, s)
+
+	projected := channels(t)
+	assert.Equal(t, "anthropic.claude-sonnet,gpt-4o,us.amazon.nova-pro-v1:0,amazon.nova-pro-v1:0,claude-sonnet,nova-pro-v1:0",
+		projected["essera/bedrock"].Models, "its keys still answer, and the names people call them by")
+	assert.JSONEq(t, `{"claude-sonnet":"anthropic.claude-sonnet","nova-pro-v1:0":"us.amazon.nova-pro-v1:0"}`,
+		projected["essera/bedrock"].GetModelMapping(), "a name two keys share goes to the first")
+	assert.Empty(t, projected["essera/openai"].GetModelMapping(), "OpenAI's keys are their public names")
+}
+
 func TestAnthropicInAUSRegionKeepsToUSInference(t *testing.T) {
 	setup(t)
 	s := snapshottest.Sample()

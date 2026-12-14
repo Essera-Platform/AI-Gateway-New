@@ -29,7 +29,7 @@ var cachingFor = func(c *gin.Context, info *relaycommon.RelayInfo) policy.Cachin
 		return policy.CachingOff
 	}
 	request, _ := value.(*policy.Request)
-	return request.PromptCaching(usage.ProviderOf(info.ChannelId), info.OriginModelName, time.Now())
+	return request.PromptCaching(usage.ProviderOf(info.ChannelId), usage.ModelKey(nil, info), time.Now())
 }
 
 // decideCaching keeps the request's caching for the conversions that do not see the relay info.
@@ -169,4 +169,13 @@ func blocksFixed(value json.RawMessage, fix cacheControlFix) json.RawMessage {
 		return value
 	}
 	return encoded
+}
+
+// responseModel is the model an answer names: on a managed gateway the name the request used,
+// since the Bedrock id it was mapped to (snapshot.PublicName) would name the provider.
+func responseModel(info *relaycommon.RelayInfo) string {
+	if settings.Managed() {
+		return info.OriginModelName
+	}
+	return info.UpstreamModelName
 }

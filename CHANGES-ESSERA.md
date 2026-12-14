@@ -550,3 +550,19 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | --- | --- |
 | `essera/snapshot/view.go`, `view_test.go` | `ModelSet`; `Catalog` counts with it |
 | `controller/essera_pages.go`, `essera_pages_test.go` | The Model Square lists with it |
+
+## Models by their public names (2026-12)
+
+- **Public names:** a Bedrock model id names Bedrock: its inference profile's geography and the vendor before the first dot ("us.anthropic.claude-fable-5"). People now see and call each model by its public name, the id without them ("claude-fable-5", as Anthropic itself calls it; "nova-2-lite-v1:0"); a version's dot stays ("gpt-5.4", "llama3.1-70b"). The Model Square, `/v1/models`, the Playground's and API docs' model lists, usage logs and the dashboard show public names; answers name the model as the request did. Bedrock ids are still accepted.
+- **Routing:** each projected channel also answers to its models' public names, mapped to their keys (new-api's model mapping). A public name is allowed on every entitled provider that serves the model under it, so "claude-fable-5" may go to Anthropic or to Bedrock by the channels' priority.
+- **Billing:** usage is reported with the key of the provider that served the request (`usage.ModelKey`), so the Console prices it by that provider's rates; prompt caching is decided by the same key. A usage-log filter by a public name asks the Console for every key it stands for.
+
+| File | Change |
+| --- | --- |
+| `essera/snapshot/names.go`, `names_test.go`, `view.go`, `snapshottest/sample.go` | `PublicName`, `ModelKey`, `ModelKeys`; `ModelSet` by public name |
+| `essera/configsync/channels.go`, `configsync_test.go` | Public names and their mapping on each channel |
+| `essera/policy/policy.go`, `policy_test.go` | Public names allowed |
+| `essera/usage/usage.go`, `usage_test.go`, `relay/channel/aws/essera_caching.go`, `essera_marengo.go`, `essera_sonic.go` | The provider's key reported and priced |
+| `essera/consoleapi/consoleapi.go`, `controller/essera_pages.go`, `controller/essera.go`, `essera_pages_test.go` | Public names on the pages; the usage filter by every key |
+| `controller/model.go` | `/v1/models` lists public names only |
+| `relay/channel/aws/relay-aws.go`, `essera_converse.go`, `adaptor.go` | Answers name the requested model |

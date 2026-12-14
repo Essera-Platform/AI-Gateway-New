@@ -283,7 +283,7 @@ func newSonicSession(c *gin.Context, info *relaycommon.RelayInfo, open sonicOpen
 		info:     info,
 		client:   info.ClientWs,
 		open:     open,
-		model:    info.OriginModelName,
+		model:    usage.ModelKey(nil, info),
 		id:       "sess_" + common.GetUUID(),
 		ctx:      ctx,
 		cancel:   cancel,

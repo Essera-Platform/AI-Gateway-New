@@ -173,7 +173,7 @@ type Catalog struct {
 var geographyPrefixes = []string{"eu.", "us.", "us-gov.", "apac.", "jp.", "au.", "ca.", "global."}
 
 // ModelSet lists each model once across providers. Two providers' models are the same model
-// when they share a key, or a display name under keys of their own ("claude-fable-5" at
+// when they share a public name (PublicName), or a display name under keys of their own ("claude-fable-5" at
 // Anthropic, "anthropic.claude-fable-5" on Bedrock, both "Claude Fable 5"). Names compare
 // without case, hyphens or spacing: "GPT 5.4" on Bedrock is OpenAI's "GPT-5.4".
 type ModelSet struct {
@@ -190,10 +190,11 @@ func (s *ModelSet) Add(model ProviderModel) bool {
 	name := strings.Join(strings.FieldsFunc(strings.ToLower(model.DisplayName), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '.'
 	}), " ")
-	if s.keys[model.Key] || (name != "" && s.names[name]) {
+	key := PublicName(model.Key)
+	if s.keys[key] || (name != "" && s.names[name]) {
 		return false
 	}
-	s.keys[model.Key] = true
+	s.keys[key] = true
 	if name != "" {
 		s.names[name] = true
 	}

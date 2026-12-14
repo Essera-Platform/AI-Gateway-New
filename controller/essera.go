@@ -6,7 +6,6 @@ package controller
 import (
 	"context"
 	"errors"
-	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -225,6 +224,7 @@ func esseraModelsOfModality(models []string, modality string) []string {
 	for _, provider := range view.Providers() {
 		for _, model := range provider.Models {
 			of[model.Key] = model.Modality
+			of[snapshot.PublicName(model.Key)] = model.Modality
 		}
 	}
 	kept := []string{}
@@ -236,14 +236,20 @@ func esseraModelsOfModality(models []string, modality string) []string {
 	return kept
 }
 
-// esseraAvailableModels are the models relay lets a person call (policy.Available), sorted;
-// none while they are not active or for anyone who is not a person.
+// esseraAvailableModels are the models relay lets a person call (policy.Available) by their
+// public names (snapshot.PublicName), sorted; none while they are not active or for anyone who
+// is not a person.
 func esseraAvailableModels(userID int) []string {
 	models := []string{}
 	view := snapshot.Current()
 	if person, err := identity.ActivePerson(userID, view); err == nil {
 		if caller, failure := identity.Caller(view, person, nil); failure == nil {
-			models = slices.Sorted(maps.Keys(policy.Available(caller)))
+			for name := range policy.Available(caller) {
+				if snapshot.PublicName(name) == name {
+					models = append(models, name)
+				}
+			}
+			slices.Sort(models)
 		}
 	}
 	return models
