@@ -295,7 +295,7 @@ func (a *Adaptor) doRuntimeRequest(c *gin.Context, info *relaycommon.RelayInfo, 
 		return send("converse", body, false)
 	case routeRerank:
 		if !isRerankModel(a.modelID) {
-			return newBadRequest("model %s does not rerank on AWS Bedrock", info.UpstreamModelName)
+			return newBadRequest("model %s does not rerank on AWS Bedrock", responseModel(info))
 		}
 		if a.rerankPlan == nil {
 			return newBadRequest("invalid AWS Bedrock rerank request")
@@ -398,7 +398,7 @@ func (a *Adaptor) doResponse(c *gin.Context, resp *http.Response, info *relaycom
 		c.JSON(http.StatusOK, answer)
 		return &dto.Usage{}, nil
 	}
-	response, reported, apiErr := embeddingResponseFromReplies(info.UpstreamModelName, embeddingFamilyOf(a.modelID), a.embeddingPlan, a.replies, a.encodingFormat)
+	response, reported, apiErr := embeddingResponseFromReplies(responseModel(info), embeddingFamilyOf(a.modelID), a.embeddingPlan, a.replies, a.encodingFormat)
 	if apiErr != nil {
 		return nil, apiErr
 	}

@@ -33,8 +33,8 @@ type Request struct {
 	Currency  string
 	Subjects  []limits.Subject
 	Month     string
-	// AllowedModels maps each model the request may use to the tags of the channels that may
-	// serve it.
+	// AllowedModels maps each model the request may use, by its key or its public name
+	// (snapshot.PublicName), to the tags of the channels that may serve it.
 	AllowedModels map[string][]string
 	Headers       map[string]string
 	Reserved      bool      // counted against the request quotas, once it went to relay
@@ -177,7 +177,11 @@ func allowedModels(view *snapshot.View, effective snapshot.Entitlements) map[str
 			if effective.Models != nil && !slices.Contains(effective.Models, provider.Key+"/"+providerModel.Key) {
 				continue
 			}
-			allowed[providerModel.Key] = append(allowed[providerModel.Key], configsync.TagPrefix+provider.Key)
+			tag := configsync.TagPrefix + provider.Key
+			allowed[providerModel.Key] = append(allowed[providerModel.Key], tag)
+			if name := snapshot.PublicName(providerModel.Key); name != providerModel.Key && !slices.Contains(allowed[name], tag) {
+				allowed[name] = append(allowed[name], tag)
+			}
 		}
 	}
 	return allowed

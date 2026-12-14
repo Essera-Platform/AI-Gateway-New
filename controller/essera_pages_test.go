@@ -598,3 +598,24 @@ func TestTheLandingReadsThePlatformMetricsOnceAMinuteAndNothingWhileTheConsoleIs
 	platformMetrics.readAt = time.Now().Add(-2 * time.Minute)
 	assert.Nil(t, landing()["data"], "nothing rather than the old figures")
 }
+
+func TestPeopleSeeAModelByItsPublicName(t *testing.T) {
+	console, users := consolePages(t)
+	snapshot.Activate(snapshot.NewView(4, snapshottest.WithBedrockKeys(snapshottest.Sample())))
+	console.on("GET /internal/v1/prices", http.StatusOK, `{"data":[]}`)
+	console.on("GET /internal/v1/model-metrics", http.StatusOK, `{"data":[]}`)
+	console.on("GET /internal/v1/usage", http.StatusOK, `{"data":[{"ts":"2026-11-19T10:00:00Z","provider":"bedrock",
+		"model":"anthropic.claude-sonnet","modality":"text","input_units":1,"output_units":1,"generated_units":0,"status":"succeeded"}],
+		"total":1,"page":1,"page_size":20}`)
+
+	square := page(t, users[snapshottest.AdminSub], http.MethodGet, "/api/pricing", "", GetPricing, "/api/pricing")
+	assert.Contains(t, square.raw, `"model_name":"claude-sonnet"`)
+	assert.NotContains(t, square.raw, snapshottest.BedrockClaudeKey, "Bedrock's key names Bedrock")
+
+	assert.Equal(t, []string{"claude-sonnet", "gpt-4o"}, esseraAvailableModels(users[snapshottest.AdminSub]))
+
+	logs := page(t, users[snapshottest.AdminSub], http.MethodGet, "/api/log/self?model_name=claude-sonnet", "", GetUserLogs, "/api/log/self")
+	require.True(t, logs.Success, logs.raw)
+	assert.Contains(t, console.lastCall(t).query, "model="+snapshottest.BedrockClaudeKey+"&", "the Console's ledger has the provider's key")
+	assert.Equal(t, "claude-sonnet", logs.Data["items"].([]any)[0].(map[string]any)["model_name"])
+}

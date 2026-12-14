@@ -17,6 +17,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/essera/awsx"
+	"github.com/QuantumNous/new-api/essera/usage"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -296,7 +297,7 @@ func (a *Adaptor) startEmbeddingTask(c *gin.Context, info *relaycommon.RelayInfo
 	}
 	a.embeddingTask = &EmbeddingTask{
 		ID:            taskID,
-		Model:         info.OriginModelName,
+		Model:         usage.ModelKey(nil, info),
 		Modality:      plan.Modality,
 		InvocationARN: aws.ToString(out.InvocationArn),
 		Region:        creds.region,

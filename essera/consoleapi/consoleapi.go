@@ -335,14 +335,15 @@ func GetMe(ctx context.Context, personID string) (*Me, error) {
 // UsageFilter narrows the usage rows; empty fields do not.
 type UsageFilter struct {
 	Window
-	Model, KeyID   string
+	Models         []string
+	KeyID          string
 	Page, PageSize int
 }
 
 func GetUsage(ctx context.Context, personID string, filter UsageFilter) (*Page[UsageRow], error) {
 	query := filter.values(paging(filter.Page, filter.PageSize))
-	if filter.Model != "" {
-		query.Set("model", filter.Model)
+	for _, model := range filter.Models {
+		query.Add("model", model)
 	}
 	if filter.KeyID != "" {
 		query.Set("key_id", filter.KeyID)

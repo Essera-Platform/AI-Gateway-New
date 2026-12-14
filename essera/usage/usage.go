@@ -17,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/essera/metering"
 	"github.com/QuantumNous/new-api/essera/policy"
 	"github.com/QuantumNous/new-api/essera/records"
+	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/QuantumNous/new-api/essera/stats"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -120,7 +121,7 @@ func build(c *gin.Context, request *policy.Request, info *relaycommon.RelayInfo,
 		CredentialRef:        caller.CredentialRef,
 		RequestID:            requestID,
 		Provider:             ProviderOf(info.ChannelId),
-		Model:                info.OriginModelName,
+		Model:                ModelKey(caller.View, info),
 		Modality:             modalityOf(info.RelayMode),
 		Status:               outcomeOf(apiErr),
 		ConfigurationVersion: caller.View.Version,
@@ -177,6 +178,18 @@ func (e Event) tokens() int64 {
 const unknownProvider = "unknown"
 
 // ProviderOf is the Console provider key of a channel, "unknown" when it has none.
+// ModelKey is the key the Console prices and reports the request's model by: the provider's own
+// key, also when the request named the model by its public name (snapshot.PublicName).
+func ModelKey(view *snapshot.View, info *relaycommon.RelayInfo) string {
+	if view == nil {
+		view = snapshot.Current()
+	}
+	if view == nil {
+		return info.OriginModelName
+	}
+	return view.ModelKey(ProviderOf(info.ChannelId), info.OriginModelName)
+}
+
 func ProviderOf(channelID int) string {
 	channel, err := model.CacheGetChannel(channelID)
 	if err != nil {

@@ -2,6 +2,7 @@ package configsync
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -107,6 +108,29 @@ func activeModels(provider *snapshot.Provider) []string {
 	return models
 }
 
+// publicNames are the names the channel also answers to, each mapped to the model's key
+// (snapshot.PublicName): people call "claude-fable-5", Bedrock is asked for
+// "anthropic.claude-fable-5". A name two of the provider's models share goes to the first.
+func publicNames(models []string) (names []string, mapping map[string]string) {
+	mapping = map[string]string{}
+	keys := map[string]bool{}
+	for _, key := range models {
+		keys[key] = true
+	}
+	for _, key := range models {
+		name := snapshot.PublicName(key)
+		if name == key || keys[name] {
+			continue
+		}
+		if _, taken := mapping[name]; taken {
+			continue
+		}
+		mapping[name] = key
+		names = append(names, name)
+	}
+	return names, mapping
+}
+
 // projectProviders makes the projected channels match the catalog: one channel per provider,
 // tagged with its key, serving its active models in the Essera group. A channel the Gateway
 // disabled after provider errors stays disabled until its health check re-enables it.
@@ -202,7 +226,16 @@ func saveChannel(channel *model.Channel, provider *snapshot.Provider, adapter in
 	channel.Name = provider.Name
 	channel.Status = status
 	channel.BaseURL = &base
-	channel.Models = strings.Join(models, ",")
+	names, mapping := publicNames(models)
+	channel.Models = strings.Join(append(slices.Clone(models), names...), ",")
+	channel.ModelMapping = common.GetPointer("")
+	if len(mapping) > 0 {
+		encoded, err := common.Marshal(mapping)
+		if err != nil {
+			return err
+		}
+		channel.ModelMapping = common.GetPointer(string(encoded))
+	}
 	channel.Group = Group
 	channel.Tag = &tag
 	channel.Priority = &priority
