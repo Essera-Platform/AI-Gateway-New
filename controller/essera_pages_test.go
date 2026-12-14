@@ -618,8 +618,6 @@ func TestPeopleSeeAModelByItsPublicName(t *testing.T) {
 
 	providerLists := page(t, users[snapshottest.AdminSub], http.MethodGet, "/api/models", "", DashboardListModels, "/api/models")
 	assert.Equal(t, `{"data":{},"success":true}`, providerLists.raw, "new-api's model lists by provider name the providers")
-	_, listed := esseraListedModel(&gin.Context{}, snapshottest.BedrockClaudeKey)
-	assert.False(t, listed, "a provider's id is no model of /v1/models")
 
 	assert.Equal(t, []string{"claude-sonnet", "gpt-4o"}, esseraAvailableModels(users[snapshottest.AdminSub]))
 

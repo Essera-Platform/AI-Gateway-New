@@ -372,12 +372,10 @@ func esseraHidesProviderModels(c *gin.Context) bool {
 	return err != nil || person
 }
 
-// esseraListedModel is the model /v1/models lists for the caller under this id: a public name
-// (snapshot.PublicName) among the models of the caller's groups.
+// esseraListedModel is the model /v1/models lists for the caller under this id's public name
+// (snapshot.PublicName), so a Bedrock id finds its model as relay does.
 func esseraListedModel(c *gin.Context, id string) (dto.OpenAIModels, bool) {
-	if snapshot.PublicName(id) != id {
-		return dto.OpenAIModels{}, false
-	}
+	id = snapshot.PublicName(id)
 	groups, err := getModelListGroups(c)
 	if err != nil || !slices.Contains(service.GetGroupsEnabledModels(groups.ownerGroups), id) {
 		return dto.OpenAIModels{}, false
