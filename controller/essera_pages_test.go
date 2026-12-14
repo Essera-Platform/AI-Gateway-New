@@ -374,6 +374,12 @@ func TestTheModelSquareShowsAPersonOnlyTheirModelsWithTheConsolesPrices(t *testi
 	console, users := consolePages(t)
 	limited := snapshottest.Sample()
 	limited.Accounts.EndUsers[0].Limits.Models = []string{"openai/gpt-4o"} // user-1, narrower than the customer
+	for i, provider := range limited.Providers.Providers {
+		if provider.Key == "acme" {
+			limited.Providers.Providers[i].Models = append(provider.Models, snapshot.ProviderModel{
+				Key: "acme.claude-sonnet", DisplayName: "Claude Sonnet", Modality: "text", Status: snapshot.StatusActive})
+		}
+	}
 	snapshot.Activate(snapshot.NewView(4, limited))
 	console.on("GET /internal/v1/prices", http.StatusOK, `{"data":[
 		{"provider":"openai","model":"gpt-4o","unit":"input_tokens","amount":"2.40","per_quantity":1000000,"currency":"USD"},
@@ -429,7 +435,8 @@ func TestTheModelSquareShowsAPersonOnlyTheirModelsWithTheConsolesPrices(t *testi
 	}
 	assert.Zero(t, console.callCount(), "a guest's list never asks the Console")
 	assert.ElementsMatch(t, []string{"gpt-4o", "claude-sonnet", "acme-1"}, names,
-		"a guest: the whole active catalog, without the model disabled in it (gpt-old), and gpt-4o once though two providers offer it")
+		"a guest: the whole active catalog, without the model disabled in it (gpt-old), gpt-4o once though two providers offer it, "+
+			"and Claude Sonnet once though Acme names it by a key of its own")
 	for _, entry := range models {
 		assert.NotContains(t, entry, "essera_prices", "a guest sees no prices")
 		assert.NotContains(t, entry, "essera_metrics", "a guest sees no metrics")
