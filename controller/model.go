@@ -333,6 +333,10 @@ func ChannelListModels(c *gin.Context) {
 }
 
 func DashboardListModels(c *gin.Context) {
+	if esseraHidesProviderModels(c) { // Modified by Essera, 2026-12: providers' model lists name them.
+		c.JSON(200, gin.H{"success": true, "data": map[int][]string{}})
+		return
+	}
 	modelsByChannel := make(map[int][]string, len(channelId2Models))
 	for channelType, models := range channelId2Models {
 		modelsByChannel[channelType] = append([]string(nil), models...)
@@ -357,7 +361,11 @@ func EnabledListModels(c *gin.Context) {
 
 func RetrieveModel(c *gin.Context, modelType int) {
 	modelId := c.Param("model")
-	if aiModel, ok := openAIModelsMap[modelId]; ok {
+	aiModel, ok := openAIModelsMap[modelId]
+	if esserasettings.Managed() { // Modified by Essera, 2026-12: only the caller's models, by their public names.
+		aiModel, ok = esseraListedModel(c, modelId)
+	}
+	if ok {
 		switch modelType {
 		case constant.ChannelTypeAnthropic:
 			c.JSON(200, dto.AnthropicModel{

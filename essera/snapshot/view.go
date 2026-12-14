@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -26,6 +27,9 @@ type View struct {
 	providers   map[string]*Provider
 	models      map[string]*ProviderModel // provider_key/model_key
 	location    *time.Location
+
+	publicNames     *strings.Replacer
+	publicNamesOnce sync.Once
 }
 
 type endUserKey struct {

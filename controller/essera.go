@@ -23,6 +23,7 @@ import (
 	"github.com/QuantumNous/new-api/essera/settings"
 	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
@@ -359,4 +360,27 @@ func runEsseraChannelTest(ctx context.Context, channel *model.Channel, testModel
 	}
 	go channel.UpdateResponseTime(latency.Milliseconds())
 	return bridge.TestResult{Succeeded: true, Latency: latency}
+}
+
+// esseraHidesProviderModels: a person on a managed gateway sees no provider's model list,
+// which names the provider and its model ids; operators keep new-api's.
+func esseraHidesProviderModels(c *gin.Context) bool {
+	if !settings.Managed() {
+		return false
+	}
+	person, err := identity.IsPerson(c.GetInt("id"))
+	return err != nil || person
+}
+
+// esseraListedModel is the model /v1/models lists for the caller under this id: a public name
+// (snapshot.PublicName) among the models of the caller's groups.
+func esseraListedModel(c *gin.Context, id string) (dto.OpenAIModels, bool) {
+	if snapshot.PublicName(id) != id {
+		return dto.OpenAIModels{}, false
+	}
+	groups, err := getModelListGroups(c)
+	if err != nil || !slices.Contains(service.GetGroupsEnabledModels(groups.ownerGroups), id) {
+		return dto.OpenAIModels{}, false
+	}
+	return buildOpenAIModel(id, nil), true
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/essera/policy"
 	"github.com/QuantumNous/new-api/essera/settings"
+	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/QuantumNous/new-api/essera/usage"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/gin-gonic/gin"
@@ -171,10 +172,13 @@ func blocksFixed(value json.RawMessage, fix cacheControlFix) json.RawMessage {
 	return encoded
 }
 
-// responseModel is the model an answer names: on a managed gateway the name the request used,
-// since the Bedrock id it was mapped to (snapshot.PublicName) would name the provider.
+// responseModel is the model an answer names: on a managed gateway the model's public name
+// (snapshot.PublicName), since a Bedrock id names the provider, also when the request used one.
 func responseModel(info *relaycommon.RelayInfo) string {
 	if settings.Managed() {
+		return snapshot.PublicName(info.OriginModelName)
+	}
+	if info.ChannelMeta == nil {
 		return info.OriginModelName
 	}
 	return info.UpstreamModelName

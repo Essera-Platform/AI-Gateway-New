@@ -635,11 +635,13 @@ func esseraPricingList(c *gin.Context) {
 				prices := slices.Clone(byModel[provider.Key+"/"+providerModel.Key])
 				for i := range prices {
 					prices[i].Provider = ""
+					prices[i].Model = snapshot.PublicName(prices[i].Model)
 				}
 				metrics := metricsOf[provider.Key+"/"+providerModel.Key]
 				if metrics != nil {
 					unnamed := *metrics
 					unnamed.Provider = ""
+					unnamed.Model = snapshot.PublicName(unnamed.Model)
 					metrics = &unnamed
 				}
 				models = append(models, esseraPricing{
