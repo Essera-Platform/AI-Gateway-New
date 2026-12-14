@@ -44,6 +44,9 @@ func Start(ctx context.Context) error {
 		common.SysError(common.LogText("essera: loading the last configuration: %s", err.Error()))
 	}
 	if common.IsMasterNode {
+		if err := configsync.Reproject(); err != nil {
+			common.SysError(common.LogText("essera: projecting the providers again: %s", err.Error()))
+		}
 		if err := keys.Project(snapshot.Current(), time.Now()); err != nil {
 			common.SysError(common.LogText("essera: projecting the API keys: %s", err.Error()))
 		}
