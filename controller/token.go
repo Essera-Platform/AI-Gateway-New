@@ -39,12 +39,14 @@ type tokenRequest struct {
 	model.Token
 	AutoGroups tokenAutoGroupsInput `json:"auto_groups"`
 	// 指针区分“未传”和显式 false：新建时未传即开启，更新时未传则保留原值。
-	AllowUserQuotaQuery *bool `json:"allow_user_quota_query"`
+	AllowUserQuotaQuery *bool  `json:"allow_user_quota_query"`
+	CategoryID          string `json:"category_id"` // Modified by Essera, 2026-12: the key's spend category
 }
 
 type tokenResponse struct {
 	*model.Token
 	AutoGroups []string `json:"auto_groups"`
+	CategoryID *string  `json:"category_id,omitempty"` // Modified by Essera, 2026-12
 }
 
 func maxTokenQuota() int {
@@ -78,6 +80,9 @@ func buildMaskedTokenResponses(tokens []*model.Token) []*tokenResponse {
 	maskedTokens := make([]*tokenResponse, 0, len(tokens))
 	for _, token := range tokens {
 		maskedTokens = append(maskedTokens, buildMaskedTokenResponse(token))
+	}
+	if settings.Managed() { // Modified by Essera, 2026-12: shows each key's spend category
+		setKeyCategories(maskedTokens)
 	}
 	return maskedTokens
 }
@@ -338,7 +343,7 @@ func AddToken(c *gin.Context) {
 	}
 	// Modified by Essera, 2026-11: on a managed gateway a key is a person's Console credential.
 	if settings.Managed() {
-		addEsseraKey(c, token.Name, token.ExpiredTime, params)
+		addEsseraKey(c, token.Name, request.CategoryID, token.ExpiredTime, params)
 		return
 	}
 	if token.Group == "auto" {

@@ -2,6 +2,7 @@
 package middleware
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -16,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/essera/auth"
 	"github.com/QuantumNous/new-api/essera/configsync"
+	"github.com/QuantumNous/new-api/essera/consoleapi"
 	"github.com/QuantumNous/new-api/essera/keys"
 	"github.com/QuantumNous/new-api/essera/policy"
 	"github.com/QuantumNous/new-api/essera/records"
@@ -43,8 +45,11 @@ func esseraPeople(t *testing.T) map[string]int {
 	redis := common.RedisEnabled
 	common.RedisEnabled = false
 	snapshot.Activate(nil)
+	categories := keys.Categories
+	keys.Categories = func(context.Context, string) ([]consoleapi.Category, error) { return nil, nil }
 	t.Cleanup(func() {
 		common.RedisEnabled = redis
+		keys.Categories = categories
 		snapshot.Activate(nil)
 	})
 	document, err := common.Marshal(snapshottest.Sample())
@@ -120,7 +125,7 @@ func TestAPersonsKeyWorksOnceTheConsolePublishesItAndUntilItIsRevoked(t *testing
 	users := esseraPeople(t)
 	now := time.Now()
 
-	created, err := keys.Create(users[snapshottest.UserSub], "Production", 0, now)
+	created, err := keys.Create(context.Background(), users[snapshottest.UserSub], "Production", "", 0, now)
 	require.NoError(t, err)
 
 	events := outbox(t)
@@ -181,7 +186,7 @@ func TestAPersonsKeyWorksOnceTheConsolePublishesItAndUntilItIsRevoked(t *testing
 
 func TestAPublishedKeyIsRefusedWhenExpiredOrMovedToAnotherTenant(t *testing.T) {
 	users := esseraPeople(t)
-	created, err := keys.Create(users[snapshottest.UserSub], "Production", 0, time.Now())
+	created, err := keys.Create(context.Background(), users[snapshottest.UserSub], "Production", "", 0, time.Now())
 	require.NoError(t, err)
 	ended := time.Now().Add(-time.Second)
 
@@ -252,14 +257,14 @@ func TestOnlyPeopleCreateKeysAndOperatorKeysStayRefusedOnRelay(t *testing.T) {
 	root := model.User{Username: "root", Password: "hash", Role: common.RoleRootUser, Status: common.UserStatusEnabled, AffCode: "root", AuthVersion: 1}
 	require.NoError(t, model.DB.Create(&root).Error)
 
-	_, err := keys.Create(root.Id, "mine", 0, time.Now())
+	_, err := keys.Create(context.Background(), root.Id, "mine", "", 0, time.Now())
 	assert.ErrorIs(t, err, keys.ErrNotAPerson)
-	_, err = keys.Create(users[snapshottest.SuspendedSub], "mine", 0, time.Now())
+	_, err = keys.Create(context.Background(), users[snapshottest.SuspendedSub], "mine", "", 0, time.Now())
 	assert.ErrorIs(t, err, keys.ErrNotAPerson, "a suspended person creates nothing")
-	_, err = keys.Create(users[snapshottest.AdminSub], "past", time.Now().Add(-time.Hour).Unix(), time.Now())
+	_, err = keys.Create(context.Background(), users[snapshottest.AdminSub], "past", "", time.Now().Add(-time.Hour).Unix(), time.Now())
 	assert.ErrorIs(t, err, keys.ErrExpiryEnded)
 	shorter := time.Now().Add(24 * time.Hour).Truncate(time.Second)
-	created, err := keys.Create(users[snapshottest.AdminSub], "short", shorter.Unix(), time.Now())
+	created, err := keys.Create(context.Background(), users[snapshottest.AdminSub], "short", "", shorter.Unix(), time.Now())
 	require.NoError(t, err)
 	assert.True(t, created.ExpiresAt.Equal(shorter))
 	_, err = keys.Revoke(root.Id, []int{created.TokenID}, time.Now())
@@ -361,9 +366,9 @@ func TestRefusalsAfterThePolicyAreCountedOnceAndOnlyForCustomers(t *testing.T) {
 
 func TestAPersonDeletesOnlyTheirOwnKeys(t *testing.T) {
 	users := esseraPeople(t)
-	_, err := keys.Create(users[snapshottest.UserSub], "  ", 0, time.Now())
+	_, err := keys.Create(context.Background(), users[snapshottest.UserSub], "  ", "", 0, time.Now())
 	assert.ErrorIs(t, err, keys.ErrNameMissing)
-	created, err := keys.Create(users[snapshottest.UserSub], "Production", 0, time.Now())
+	created, err := keys.Create(context.Background(), users[snapshottest.UserSub], "Production", "", 0, time.Now())
 	require.NoError(t, err)
 	publish(t, 4, created.Key, created, nil)
 
@@ -374,4 +379,43 @@ func TestAPersonDeletesOnlyTheirOwnKeys(t *testing.T) {
 	recorder, c := relayWith(t, created.Key)
 	assert.False(t, c.IsAborted(), recorder.Body.String())
 	assert.Len(t, outbox(t), 1, "and no credential.revoked is sent for it")
+}
+
+func TestAKeyIsInOneOfTheCustomersActiveSpendCategoriesOnceTheyHaveAny(t *testing.T) {
+	users := esseraPeople(t)
+	keys.Categories = func(context.Context, string) ([]consoleapi.Category, error) {
+		return []consoleapi.Category{{ID: "cat-agents", Name: "Agents"}, {ID: "cat-old", Name: "Old", Archived: true}}, nil
+	}
+	user := users[snapshottest.UserSub]
+
+	_, err := keys.Create(context.Background(), user, "no category", "", 0, time.Now())
+	assert.ErrorIs(t, err, keys.ErrCategoryMissing)
+	_, err = keys.Create(context.Background(), user, "archived", "cat-old", 0, time.Now())
+	assert.ErrorIs(t, err, keys.ErrCategoryUnknown)
+	_, err = keys.Create(context.Background(), user, "elsewhere", "cat-other", 0, time.Now())
+	assert.ErrorIs(t, err, keys.ErrCategoryUnknown)
+
+	created, err := keys.Create(context.Background(), user, "agent", "cat-agents", 0, time.Now())
+	require.NoError(t, err)
+	require.NotNil(t, created.CategoryID)
+	assert.Equal(t, "cat-agents", *created.CategoryID)
+	events := outbox(t)
+	require.Len(t, events, 1)
+	assert.Equal(t, "cat-agents", events[0]["category_id"])
+	var row records.Key
+	require.NoError(t, model.DB.Where("key_id = ?", created.KeyID).First(&row).Error)
+	assert.Equal(t, "cat-agents", *row.CategoryID)
+
+	keys.Categories = func(context.Context, string) ([]consoleapi.Category, error) { return nil, consoleapi.ErrUnavailable }
+	_, err = keys.Create(context.Background(), user, "console down", "cat-agents", 0, time.Now())
+	assert.ErrorIs(t, err, keys.ErrCategoryUncheckable)
+}
+
+func TestAKeyNeedsNoCategoryWhileTheCustomerHasNone(t *testing.T) {
+	users := esseraPeople(t)
+	created, err := keys.Create(context.Background(), users[snapshottest.UserSub], "plain", "", 0, time.Now())
+	require.NoError(t, err)
+	assert.Nil(t, created.CategoryID)
+	_, present := outbox(t)[0]["category_id"]
+	assert.False(t, present, "credential.created names no category when the key has none")
 }

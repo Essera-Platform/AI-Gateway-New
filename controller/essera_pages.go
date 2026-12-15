@@ -166,6 +166,9 @@ func esseraUserLogs(c *gin.Context, person *snapshot.Person) {
 			filter.Models = view.ModelKeys(name)
 		}
 	}
+	if category := c.Query("category"); category != "" {
+		filter.Category = category
+	}
 	names := keyNames(c.GetInt("id"))
 	if name := c.Query("token_name"); name != "" {
 		for keyID, keyName := range names {
@@ -221,6 +224,9 @@ func consoleLog(id int, row consoleapi.UsageRow, keyNames, people map[string]str
 		}
 	}
 	details := map[string]any{"modality": row.Modality, "status": row.Status, "generated_units": row.GeneratedUnits}
+	if row.CategoryID != nil {
+		details["category_id"] = *row.CategoryID
+	}
 	if row.InputImageUnits > 0 {
 		details["input_image_units"] = row.InputImageUnits
 	}
