@@ -25,6 +25,13 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Sheet,
   SheetClose,
   SheetContent,
@@ -40,6 +47,7 @@ import {
 } from '@/lib/server-error-message'
 
 import { createEsseraKey, type EsseraCreatedKey } from './api'
+import { activeCategories, useSpendCategories } from './categories/api'
 import { KeyCreatedDialog } from './key-created-dialog'
 import {
   KEY_LIFETIME_DAYS,
@@ -59,7 +67,13 @@ export function KeyCreateDrawer(props: KeyCreateDrawerProps) {
   const { t } = useTranslation()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [created, setCreated] = useState<EsseraCreatedKey | null>(null)
-  const schema = useMemo(() => getKeySchema(t), [t])
+  const categoriesQuery = useSpendCategories(t)
+  const categories = activeCategories(categoriesQuery.data?.categories)
+  const requireCategory = categories.length > 0
+  const schema = useMemo(
+    () => getKeySchema(t, undefined, requireCategory),
+    [t, requireCategory]
+  )
   const expiryPresets = [
     { days: 90, label: t('90 Days') },
     { days: 30, label: t('30 Days') },
@@ -68,12 +82,20 @@ export function KeyCreateDrawer(props: KeyCreateDrawerProps) {
   ]
   const form = useForm<KeyValues>({
     resolver: zodResolver(schema),
-    defaultValues: { name: '', expiresAt: daysFromNow(KEY_LIFETIME_DAYS) },
+    defaultValues: {
+      name: '',
+      categoryId: '',
+      expiresAt: daysFromNow(KEY_LIFETIME_DAYS),
+    },
   })
 
   useEffect(() => {
     if (props.open) {
-      form.reset({ name: '', expiresAt: daysFromNow(KEY_LIFETIME_DAYS) })
+      form.reset({
+        name: '',
+        categoryId: '',
+        expiresAt: daysFromNow(KEY_LIFETIME_DAYS),
+      })
     }
   }, [props.open, form])
 
@@ -142,6 +164,52 @@ export function KeyCreateDrawer(props: KeyCreateDrawerProps) {
                     </FormItem>
                   )}
                 />
+                {requireCategory && (
+                  <FormField
+                    control={form.control}
+                    name='categoryId'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Spend category')}</FormLabel>
+                        <Select
+                          value={field.value || null}
+                          onValueChange={(value) => field.onChange(value ?? '')}
+                        >
+                          <FormControl>
+                            <SelectTrigger className='w-full'>
+                              <SelectValue
+                                placeholder={t('Choose a spend category')}
+                              >
+                                {(value: string | null) =>
+                                  categories.find((c) => c.id === value)
+                                    ?.name ?? t('Choose a spend category')
+                                }
+                              </SelectValue>
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent alignItemWithTrigger={false}>
+                            {categories.map((category) => (
+                              <SelectItem key={category.id} value={category.id}>
+                                <span
+                                  aria-hidden='true'
+                                  className='size-2.5 rounded-full'
+                                  style={{ backgroundColor: category.color }}
+                                />
+                                {category.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormDescription>
+                          {t(
+                            "The key's spend counts toward its category. It cannot be changed later."
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
                 <FormField
                   control={form.control}
                   name='expiresAt'

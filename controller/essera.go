@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/essera/metering"
 	"github.com/QuantumNous/new-api/essera/policy"
 	"github.com/QuantumNous/new-api/essera/probes"
+	"github.com/QuantumNous/new-api/essera/records"
 	"github.com/QuantumNous/new-api/essera/settings"
 	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/QuantumNous/new-api/model"
@@ -278,16 +279,37 @@ func EsseraOpenAPI(c *gin.Context) {
 
 // addEsseraKey creates a person's key on a managed gateway. The key is in this answer and
 // nowhere else.
-func addEsseraKey(c *gin.Context, name string, expiredTime int64, params model.AuditFields) {
-	created, err := keys.Create(c.GetInt("id"), name, expiredTime, time.Now())
+func addEsseraKey(c *gin.Context, name, categoryID string, expiredTime int64, params model.AuditFields) {
+	created, err := keys.Create(c.Request.Context(), c.GetInt("id"), name, categoryID, expiredTime, time.Now())
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	params["id"], params["key_id"] = created.TokenID, created.KeyID
+	if created.CategoryID != nil {
+		params["category_id"] = *created.CategoryID
+	}
 	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)
 	setAuthNoStore(c)
 	common.ApiSuccess(c, created)
+}
+
+func setKeyCategories(tokens []*tokenResponse) {
+	ids := make([]int, 0, len(tokens))
+	for _, token := range tokens {
+		ids = append(ids, token.Id)
+	}
+	var rows []records.Key
+	if len(ids) == 0 || model.DB.Select("token_id, category_id").Where("token_id IN ? AND category_id IS NOT NULL", ids).Find(&rows).Error != nil {
+		return
+	}
+	categories := make(map[int]*string, len(rows))
+	for _, row := range rows {
+		categories[row.TokenID] = row.CategoryID
+	}
+	for _, token := range tokens {
+		token.CategoryID = categories[token.Id]
+	}
 }
 
 func init() {

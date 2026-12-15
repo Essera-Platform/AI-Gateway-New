@@ -70,6 +70,16 @@ func SetApiRouter(router *gin.Engine) {
 		esseraPeople.POST("/:id/:action", middleware.CriticalRateLimit(), controller.EsseraChangePerson)
 		esseraPeople.DELETE("/:id", middleware.CriticalRateLimit(), controller.EsseraChangePerson)
 		// Modified by Essera, 2026-11: an admin's view of the providers' status, kept by the Console.
+		// Modified by Essera, 2026-12: spend categories, kept by the Console.
+		esseraCategories := apiRouter.Group("/essera/categories", middleware.UserAuth(), middleware.DisableCache())
+		esseraCategories.GET("", controller.EsseraCategories)
+		esseraCategories.GET("/spend", controller.EsseraCategorySpend)
+		esseraCategories.GET("/keys", controller.EsseraCustomerKeys)
+		esseraCategories.PUT("/keys/:key_id", middleware.CriticalRateLimit(), controller.EsseraAssignKeyCategory)
+		esseraCategories.POST("", middleware.CriticalRateLimit(), controller.EsseraAddCategory)
+		esseraCategories.PATCH("/:id", middleware.CriticalRateLimit(), controller.EsseraChangeCategory)
+		esseraCategories.POST("/:id/:action", middleware.CriticalRateLimit(), controller.EsseraArchiveCategory)
+
 		apiRouter.GET("/essera/status", middleware.UserAuth(), middleware.DisableCache(), controller.EsseraStatus)
 		// Modified by Essera, 2026-11: the customer API's OpenAPI document, for the signed-in API Docs page.
 		apiRouter.GET("/essera/openapi.json", middleware.UserAuth(), controller.EsseraOpenAPI)

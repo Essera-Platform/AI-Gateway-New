@@ -18,6 +18,9 @@ import (
 
 // CognitoEndpoint is the user-pool API of a region; replaced in tests.
 var CognitoEndpoint = func(region string) string {
+	if endpoint := settings.CognitoEndpoint(); endpoint != "" {
+		return endpoint
+	}
 	return fmt.Sprintf("https://cognito-idp.%s.amazonaws.com/", region)
 }
 

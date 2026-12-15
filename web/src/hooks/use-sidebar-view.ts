@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useLocation } from '@tanstack/react-router'
+import { Tags } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -72,15 +73,20 @@ export function useSidebarView(): ResolvedSidebarView {
         )
         return items.length === group.items.length ? group : { ...group, items }
       })
-    // Modified by Essera, 2026-11: an admin sees their customer's people, and
-    // nothing else of the admin section.
+    // Modified by Essera, 2026-11: an admin sees their customer's people and (2026-12) spend
+    // categories, and nothing else of the admin section.
     const adminGroup = rootSidebarData.navGroups.find(
       (group) => group.id === 'admin'
     )
     if (isAdmin || !esseraAdmin || !adminGroup) return groups
     const people = adminGroup.items.filter((item) => item.url === '/users')
-    return [...groups, { ...adminGroup, items: people }]
-  }, [configFilteredRoot, rootSidebarData.navGroups, esseraAdmin, userRole])
+    const categories = {
+      title: t('Spend Categories'),
+      url: '/spend-categories' as const,
+      icon: Tags,
+    }
+    return [...groups, { ...adminGroup, items: [...people, categories] }]
+  }, [configFilteredRoot, rootSidebarData.navGroups, esseraAdmin, userRole, t])
 
   const view = resolveSidebarView(pathname)
 

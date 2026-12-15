@@ -264,6 +264,7 @@ type UsageRow struct {
 	BillableCurrency *string  `json:"billable_currency"`
 	Status           string   `json:"status"`
 	KeyID            *string  `json:"key_id"`
+	CategoryID       *string  `json:"category_id"`
 	EndUser          *string  `json:"end_user"`
 	LatencyMS        *int64   `json:"latency_ms"`
 }
@@ -337,6 +338,7 @@ type UsageFilter struct {
 	Window
 	Models         []string
 	KeyID          string
+	Category       string // a category's id, or NoCategory
 	Page, PageSize int
 }
 
@@ -344,6 +346,9 @@ func GetUsage(ctx context.Context, personID string, filter UsageFilter) (*Page[U
 	query := filter.values(paging(filter.Page, filter.PageSize))
 	for _, model := range filter.Models {
 		query.Add("model", model)
+	}
+	if filter.Category != "" {
+		query.Set("category", filter.Category)
 	}
 	if filter.KeyID != "" {
 		query.Set("key_id", filter.KeyID)

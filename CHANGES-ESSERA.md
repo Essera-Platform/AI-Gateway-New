@@ -142,7 +142,7 @@ One deny-list in `essera/managed` closes what the Gateway does not use when the 
 | `ESSERA_SIGN_IN` | `email_otp` (default; the pool must send email through SES) or `password` |
 | `ESSERA_PUBLIC_URL` | Optional: the address people call the Gateway at, shown in the web UI and its example requests. Without it, the first `SESSION_COOKIE_TRUSTED_URL`; without either, new-api's `ServerAddress` |
 | `BEDROCK_OUTPUT_BUCKET` | The bucket, in the Bedrock provider's region, that asynchronous invocations (embedding tasks) write to; the task role needs `bedrock:InvokeModel` and `bedrock:GetAsyncInvoke` on `async-invoke/*`, and `s3:PutObject` and `s3:GetObject` on the bucket |
-| `ESSERA_AWS_ENDPOINT`, `ESSERA_JWKS_URL`, `ESSERA_PROVIDER_BASE_URLS` | Development only: local stand-ins for AWS, Cognito and providers |
+| `ESSERA_AWS_ENDPOINT`, `ESSERA_JWKS_URL`, `ESSERA_COGNITO_ENDPOINT`, `ESSERA_PROVIDER_BASE_URLS` | Development only: local stand-ins for AWS, Cognito (its keys and, since 2026-12, its user-pool API) and providers |
 
 ### Database
 
@@ -589,3 +589,23 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | `essera/providernames/providernames.go`, `_test.go` | Model ids and ARNs in errors |
 | `relay/channel/aws/essera_caching.go`, `essera_sonic.go`, `essera/embeddingtasks/embeddingtasks.go` | Public names in answers, sessions and tasks |
 | `controller/essera_pages.go`, `controller/essera.go`, `controller/model.go`, `essera_pages_test.go` | Prices and metrics; `/api/models`; `/v1/models/{id}` |
+
+## Spend categories (2026-12)
+
+- **Categories:** a customer's admin groups the customer's API keys into spend categories (a department, an AI agent, a project), each a name and a colour (one of ten, or any picked on a colour picker, kept as `#rrggbb`), kept by the Console. The admin adds, renames, recolours, archives and restores them on the new Spend Categories page; any person of the customer reads them.
+- **Keys:** once the customer has an active category, every new key is made in one; the Gateway checks the choice against the Console's list and sends it with `credential.created`. A key keeps its category. Keys made before the categories are given one, once, by the admin.
+- **Spend:** the usage logs show each request's category under its key and filter by category (or keys without one); the dashboard shows the spend by category over the chosen window, each category in its colour.
+
+| File | Change |
+| --- | --- |
+| `essera/consoleapi/categories.go`, `consoleapi.go` | The Console's category, key and spend-by-category reads and changes; the usage filter by category |
+| `essera/keys/keys.go`, `essera/records/records.go`, `middleware/essera_test.go` | A key's category: checked, stored and sent to the Console |
+| `controller/essera_categories.go`, `controller/essera_pages.go`, `essera_pages_test.go` | `/api/essera/categories` pages; the category on usage logs |
+| `controller/token.go`, `controller/essera.go` | A new key's `category_id`, and each key's category in the keys list |
+| `router/api-router.go`, `middleware/access_token_routes.go`, `pkg/jsplugin/routing.go` | The category routes, browser sessions only; the page path reserved |
+| `web/src/features/essera/categories/`, `lib/category-schema.ts`, `routes/_authenticated/spend-categories/`, `hooks/use-sidebar-view.ts` | The Spend Categories page and its menu entry |
+| `web/src/features/essera/key-create-drawer.tsx`, `lib/key-schema.ts`, `api.ts`, `web/src/features/keys/` | The category of a new key; the category column of the keys table |
+| `web/src/features/usage-logs/`, `routes/_authenticated/usage-logs/$section.tsx` | The category in the usage logs, and their filter by category |
+| `web/src/features/dashboard/index.tsx` | Spend by category on the dashboard |
+| `web/src/i18n/locales/*.json` | The pages' text in every language |
+| `web/package.json`, `web/bun.lock`, `THIRD-PARTY-LICENSES.md` | `react-colorful` (MIT), the colour picker of a category, as a direct dependency |

@@ -118,6 +118,7 @@ type Key struct {
 	UserID      int        `gorm:"index"`
 	PersonID    string     `gorm:"type:varchar(64);index"`
 	CustomerID  string     `gorm:"type:varchar(64)"`
+	CategoryID  *string    `gorm:"type:varchar(64)"`
 	ExpiresAt   time.Time  `gorm:"index"`
 	CreatedAt   time.Time  `gorm:"index"`
 	RevokedAt   *time.Time `gorm:"index"`
