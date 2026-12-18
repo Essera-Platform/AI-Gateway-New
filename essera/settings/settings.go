@@ -27,6 +27,18 @@ func UsageQueueName() string {
 	return common.GetEnvOrDefaultString("ESSERA_USAGE_QUEUE", fmt.Sprintf("essera-%s-usage-events", Environment()))
 }
 
+// SiteOrigins are Essera's public websites, whose pages may read the model catalog from a
+// visitor's browser.
+func SiteOrigins() []string {
+	var origins []string
+	for _, origin := range strings.Split(common.GetEnvOrDefaultString("ESSERA_SITE_ORIGINS", "https://esseratech.com,https://www.esseratech.com"), ",") {
+		if origin = strings.TrimRight(strings.TrimSpace(origin), "/"); origin != "" {
+			origins = append(origins, origin)
+		}
+	}
+	return origins
+}
+
 // AWSEndpoint points the AWS clients at a local stand-in (MinIO, ElasticMQ) in development.
 func AWSEndpoint() string {
 	return common.GetEnvOrDefaultString("ESSERA_AWS_ENDPOINT", "")
