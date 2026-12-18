@@ -85,6 +85,8 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/essera/openapi.json", middleware.UserAuth(), controller.EsseraOpenAPI)
 		// Modified by Essera, 2026-11: the platform's availability and speed, as the Console measures them.
 		apiRouter.GET("/essera/platform-metrics", controller.EsseraPlatformMetrics)
+		// Modified by Essera, 2026-12: the models list Essera's public website shows.
+		apiRouter.GET("/essera/catalog", controller.EsseraCatalog)
 
 		apiRouter.POST("/stripe/webhook", anonymousRequestBodyLimit, controller.StripeWebhook)
 		apiRouter.POST("/creem/webhook", anonymousRequestBodyLimit, controller.CreemWebhook)
