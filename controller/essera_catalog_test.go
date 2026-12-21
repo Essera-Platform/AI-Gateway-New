@@ -33,9 +33,9 @@ func TestTheWebsiteReadsTheGuestCatalogByNameOnly(t *testing.T) {
 	assert.Equal(t, "no-store", down.Header().Get("Cache-Control"))
 
 	snapshot.Activate(snapshot.NewView(4, snapshottest.WithBedrockKeys(snapshottest.Sample())))
-	site := read("https://esseratech.com")
+	site := read("null")
 	assert.Equal(t, http.StatusOK, site.Code)
-	assert.Equal(t, "https://esseratech.com", site.Header().Get("Access-Control-Allow-Origin"))
+	assert.Equal(t, "*", site.Header().Get("Access-Control-Allow-Origin"), "the site's page reads it from a sandboxed frame")
 	assert.Empty(t, site.Header().Get("Access-Control-Allow-Credentials"), "the site never sends a visitor's cookies")
 	assert.Equal(t, "public, max-age=300", site.Header().Get("Cache-Control"))
 	assert.JSONEq(t, `{"success":true,"data":[
@@ -45,8 +45,5 @@ func TestTheWebsiteReadsTheGuestCatalogByNameOnly(t *testing.T) {
 		"the active models once each, by name: no key, provider, price or disabled model")
 	assert.NotContains(t, site.Body.String(), snapshottest.BedrockClaudeKey)
 
-	assert.Equal(t, "https://www.esseratech.com", read("https://www.esseratech.com").Header().Get("Access-Control-Allow-Origin"))
-	other := read("https://elsewhere.example")
-	assert.Equal(t, http.StatusOK, other.Code, "anyone may read it; only the site's pages may from a browser")
-	assert.Empty(t, other.Header().Get("Access-Control-Allow-Origin"))
+	assert.Equal(t, http.StatusOK, read("").Code)
 }

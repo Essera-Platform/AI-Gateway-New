@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/QuantumNous/new-api/essera/settings"
 	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/gin-gonic/gin"
 )
@@ -16,13 +15,10 @@ type esseraCatalogModel struct {
 }
 
 // EsseraCatalog lists the models a guest sees in the Model Square, by name and kind only, for
-// Essera's public website: its pages read it from the visitor's browser, so only the site's
-// own origins are let in, and nothing a visitor sends is read.
+// Essera's public website. Its page reads it from a sandboxed frame whose origin is "null", so
+// any page may read it: it holds nothing a guest cannot already see, and no cookie is accepted.
 func EsseraCatalog(c *gin.Context) {
-	c.Header("Vary", "Origin")
-	if origin := c.GetHeader("Origin"); origin != "" && slices.Contains(settings.SiteOrigins(), origin) {
-		c.Header("Access-Control-Allow-Origin", origin)
-	}
+	c.Header("Access-Control-Allow-Origin", "*")
 	view := snapshot.Current()
 	if view == nil {
 		c.Header("Cache-Control", "no-store")

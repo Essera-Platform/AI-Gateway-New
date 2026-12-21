@@ -612,9 +612,9 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 
 ## Public model catalog (2026-12)
 
-- **Catalog:** `GET /api/essera/catalog` lists the models a guest sees in the Model Square, once each, by name and kind only (no key, provider or price), for Essera's public website. Only the site's own origins (`ESSERA_SITE_ORIGINS`, by default `https://esseratech.com` and `https://www.esseratech.com`) may read it from a browser, without cookies; browsers keep it five minutes.
+- **Catalog:** `GET /api/essera/catalog` lists the models a guest sees in the Model Square, once each, by name and kind only (no key, provider or price), for Essera's public website, whose page reads it from a sandboxed frame; any page may read it, without cookies, and browsers keep it five minutes.
 
 | File | Change |
 | --- | --- |
-| `controller/essera_catalog.go`, `essera_catalog_test.go`, `essera/settings/settings.go` | The catalog and the site's origins |
+| `controller/essera_catalog.go`, `essera_catalog_test.go` | The catalog |
 | `router/api-router.go`, `router/access_token_scope_test.go` | The anonymous `/api/essera/catalog` route |
