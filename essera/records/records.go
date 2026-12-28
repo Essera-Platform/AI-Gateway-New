@@ -49,6 +49,23 @@ type ConsoleTotal struct {
 
 func (ConsoleTotal) TableName() string { return "essera_console_totals" }
 
+// Wallet is what a prepaid partner or customer may spend, as the Console last published it with
+// its usage totals. Credited and Overdraft are as of ReadAt; Spent is as of AsOf, and the
+// Gateway's estimates it does not cover, of any month, count on top of it.
+type Wallet struct {
+	Scope            string `gorm:"primaryKey;type:varchar(16)"` // partner, customer
+	Subject          string `gorm:"primaryKey;type:varchar(400)"`
+	Currency         string `gorm:"type:varchar(3)"`
+	Credited         string `gorm:"type:varchar(64)"` // decimal strings, as published
+	Overdraft        string `gorm:"type:varchar(64)"`
+	Spent            string `gorm:"type:varchar(64)"`
+	ReadAt           time.Time
+	AsOf             time.Time
+	CoversSentBefore time.Time // as ConsoleTotal's
+}
+
+func (Wallet) TableName() string { return "essera_wallets" }
+
 // LocalUse counts the requests one subject was admitted for, and the tokens of the requests that
 // finished, in one second; the Console's totals do not hold them yet when the second is at or
 // after their as_of. Measurement only, never money: spend is SpendEstimate.
@@ -211,6 +228,6 @@ func Migrate() error {
 	if err := model.DB.Migrator().DropTable("essera_usage_counters"); err != nil {
 		return err
 	}
-	return model.DB.AutoMigrate(&ConfigVersion{}, &OutboxEvent{}, &ConsoleTotal{}, &LocalUse{}, &SpendEstimate{}, &SpendHold{}, &ProviderMinute{}, &RequestStat{}, &ProviderError{},
+	return model.DB.AutoMigrate(&ConfigVersion{}, &OutboxEvent{}, &ConsoleTotal{}, &Wallet{}, &LocalUse{}, &SpendEstimate{}, &SpendHold{}, &ProviderMinute{}, &RequestStat{}, &ProviderError{},
 		&PersonUser{}, &Key{}, &CognitoSession{}, &SignInAttempt{}, &EmbeddingTask{})
 }

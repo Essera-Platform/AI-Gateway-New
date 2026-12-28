@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/essera/auth"
 	"github.com/QuantumNous/new-api/essera/configsync"
 	"github.com/QuantumNous/new-api/essera/limits"
@@ -63,20 +64,47 @@ func Evaluate(caller *auth.Caller, endUserID, country string, now time.Time) (*R
 	request.Currency = view.Currency(effective)
 	request.Month = limits.Month(view, now)
 	request.Subjects = subjects(caller, request.EndUser)
-	if !limits.FundsCurrent(request.Subjects, request.Month) {
-		return nil, &Denial{Status: http.StatusServiceUnavailable, Code: limits.FundsRefreshingCode, Reason: "unavailable",
-			Message: limits.FundsRefreshingMessage, Headers: map[string]string{"Retry-After": limits.FundsRetryAfter}}
-	}
 	exceeded, err := limits.Exceeded(request.Subjects, request.Month, request.Currency)
+	if err == nil && exceeded == "" {
+		err = tellRemaining(request, now)
+	}
 	if err != nil {
+		common.SysError(common.LogText("essera: limits of %s: %s", caller.CredentialRef, err.Error()))
 		return nil, &Denial{Status: http.StatusServiceUnavailable, Code: "essera_unavailable", Reason: "unavailable", Message: "The gateway cannot check this account's limits right now."}
 	}
 	if exceeded != "" {
-		code, message := limits.Refusal(exceeded)
-		return nil, &Denial{Status: http.StatusTooManyRequests, Code: code, Reason: "quota", Message: message}
+		status, code, message := limits.Refusal(exceeded)
+		return nil, &Denial{Status: status, Code: code, Reason: "quota", Message: message}
 	}
 	request.AllowedModels = allowedModels(view, effective)
 	return request, nil
+}
+
+// RemainingHeader tells the caller what is left of its own spend limit or wallet, in the
+// account's currency, before the request is counted.
+const RemainingHeader = "X-Essera-Limit-Remaining"
+
+// tellRemaining sets RemainingHeader: for a request made for an end user the end user's own
+// limit, for a key of the customer's owner the customer's. No one is told of a balance above
+// their own: an end user never of the customer's, a customer never of its partner's.
+func tellRemaining(request *Request, now time.Time) error {
+	scope := "customer"
+	if request.EndUserID != "" {
+		scope = "end_user"
+	} else if person := request.Caller.Person; person == nil || person.Role != snapshot.RoleAdmin {
+		return nil
+	}
+	for _, subject := range request.Subjects {
+		if subject.Scope != scope {
+			continue
+		}
+		remaining, limited, err := limits.Remaining(subject, request.Month, request.Currency, now)
+		if err != nil || !limited {
+			return err
+		}
+		request.Headers[RemainingHeader] = remaining.RoundFloor(2).StringFixed(2)
+	}
+	return nil
 }
 
 func maintenance(section snapshot.GatewaySection, now time.Time, request *Request) *Denial {
@@ -130,9 +158,9 @@ func statuses(caller *auth.Caller, endUserID string, request *Request) *Denial {
 func subjects(caller *auth.Caller, endUser *snapshot.EndUser) []limits.Subject {
 	var all []limits.Subject
 	if caller.Partner != nil {
-		all = append(all, limits.Subject{Scope: "partner", ID: caller.Partner.ID, Limits: caller.Partner.Entitlements, Prepaid: caller.Partner.Prepaid, FundsMonth: fundsMonth(caller.Partner)})
+		all = append(all, limits.Subject{Scope: "partner", ID: caller.Partner.ID, Limits: caller.Partner.Entitlements, Prepaid: caller.Partner.Prepaid})
 	}
-	all = append(all, limits.Subject{Scope: "customer", ID: caller.Customer.ID, Limits: caller.Customer.Entitlements, Prepaid: caller.Customer.Prepaid, FundsMonth: fundsMonth(caller.Customer)})
+	all = append(all, limits.Subject{Scope: "customer", ID: caller.Customer.ID, Limits: caller.Customer.Entitlements, Prepaid: caller.Customer.Prepaid})
 	if caller.Credential != nil {
 		all = append(all, limits.Subject{Scope: "credential", ID: caller.CredentialRef, Limits: caller.Credential.Limits})
 	}
@@ -194,11 +222,4 @@ func allowedModels(view *snapshot.View, effective snapshot.Entitlements) map[str
 		}
 	}
 	return allowed
-}
-
-func fundsMonth(organization *snapshot.Organization) string {
-	if organization.FundsMonth == nil {
-		return ""
-	}
-	return *organization.FundsMonth
 }

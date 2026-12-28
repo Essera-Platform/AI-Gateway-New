@@ -328,28 +328,28 @@ func ceiling(request *policy.Request, model string, ask asking, at time.Time) (m
 
 // refusal says why the hold did not fit and, where the caller could ask for less, how.
 // `affordable` is what the request could cost in all.
-func refusal(exceeded string, most rating.Most, affordable decimal.Decimal, ask asking, currency string) (code, message string) {
-	code, message = limits.Refusal(exceeded)
+func refusal(exceeded string, most rating.Most, affordable decimal.Decimal, ask asking, currency string) (status int, code, message string) {
+	status, code, message = limits.Refusal(exceeded)
 	what := "monthly spend limit"
 	if exceeded == "funds" {
 		what = "prepaid funds"
 	}
 	costs := fmt.Sprintf("This request may cost up to %s %s, more than is left of this account's %s.", most.Amount.StringFixed(2), currency, what)
 	if ask.hint != "" {
-		return code, costs + " " + ask.hint
+		return status, code, costs + " " + ask.hint
 	}
 	if most.Amount.IsZero() {
-		return code, message
+		return status, code, message
 	}
 	// An output raised past the caller's field, for a reasoning budget, would be raised again.
 	if ask.field == "" || ask.raised || most.OutputPrice.IsZero() {
-		return code, costs
+		return status, code, costs
 	}
 	tokens := affordable.Sub(most.Fixed).Div(most.OutputPrice).Floor().IntPart() / max(ask.answers, 1)
 	if tokens < 1 {
-		return code, costs
+		return status, code, costs
 	}
-	return code, fmt.Sprintf("%s Set %s to %d or less to send it.", costs, ask.field, tokens)
+	return status, code, fmt.Sprintf("%s Set %s to %d or less to send it.", costs, ask.field, tokens)
 }
 
 // Reserve counts a request a customer sent to relay against the request quotas, before its
@@ -372,9 +372,9 @@ func Reserve(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
 		return unavailable()
 	}
 	if exceeded != "" {
-		stats.Denial(time.Now(), "quota", http.StatusTooManyRequests)
-		code, message := limits.Refusal(exceeded)
-		return types.NewErrorWithStatusCode(errors.New(message), types.ErrorCode(code), http.StatusTooManyRequests, types.ErrOptionWithSkipRetry())
+		status, code, message := limits.Refusal(exceeded)
+		stats.Denial(time.Now(), "quota", status)
+		return types.NewErrorWithStatusCode(errors.New(message), types.ErrorCode(code), status, types.ErrOptionWithSkipRetry())
 	}
 	request.Reserved, request.ReservedAt = true, at
 	if info == nil || textRequest(info) {
@@ -429,9 +429,9 @@ func holdUpTo(c *gin.Context, request *policy.Request, most rating.Most, ask ask
 		return unavailable()
 	}
 	if exceeded != "" {
-		stats.Denial(time.Now(), "quota", http.StatusTooManyRequests)
-		code, message := refusal(exceeded, most, affordable.Add(request.HeldAmount), ask, request.Currency)
-		return types.NewErrorWithStatusCode(errors.New(message), types.ErrorCode(code), http.StatusTooManyRequests, types.ErrOptionWithSkipRetry())
+		status, code, message := refusal(exceeded, most, affordable.Add(request.HeldAmount), ask, request.Currency)
+		stats.Denial(time.Now(), "quota", status)
+		return types.NewErrorWithStatusCode(errors.New(message), types.ErrorCode(code), status, types.ErrOptionWithSkipRetry())
 	}
 	if request.StopKeeping == nil && limits.Limited(request.Subjects) {
 		keepHolding(c, request, requestID, ask.ttl)
