@@ -1,6 +1,83 @@
+# Modified by Essera, 2026-12: Go modules, Docker base images and GitHub Actions added; monthly,
+# grouped, minor and patch only: major upgrades of Go modules and web packages come with upstream merges.
 version: 2
 updates:
   - package-ecosystem: "bun"
     directory: "/web"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
+    commit-message:
+      prefix: "deps"
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Upstream's icon wrapper (src/lib/lobe-icon.tsx) imports its internal paths; new-api moves it.
+      - dependency-name: "@lobehub/icons"
+      # jsdom 30.1 changes focus handling that upstream's channel priority tests rely on.
+      - dependency-name: "jsdom"
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+      web:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "deps"
+    open-pull-requests-limit: 2
+    # Libraries upstream's own code is written against (Waffo payments in service/waffo_*.go, passkeys
+    # in controller/passkey.go, vLLM metrics parsing in controller/channel_inference.go) move with
+    # new-api, not here.
+    ignore:
+      - dependency-name: "github.com/waffo-com/*"
+      - dependency-name: "github.com/go-webauthn/*"
+      - dependency-name: "github.com/prometheus/*"
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+      go:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # The toolchains stay on the versions go.mod and the web build target; only patch releases.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "deps"
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "golang"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "oven/bun"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+      base-images:
+        patterns: ["*"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "deps"
+    open-pull-requests-limit: 2
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+      actions:
+        patterns: ["*"]

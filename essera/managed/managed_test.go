@@ -77,6 +77,8 @@ func TestGuard(t *testing.T) {
 		{http.MethodGet, "/api/task/abc/artifacts", http.StatusNotFound},
 		{http.MethodGet, "/api/usage/token/", http.StatusNotFound},
 		{http.MethodGet, "/api/log/token", http.StatusNotFound},
+		{http.MethodGet, "/api/setup", http.StatusNotFound},
+		{http.MethodPost, "/api/setup", http.StatusNotFound},
 		{http.MethodPost, "/suno/submit/music", http.StatusNotFound},
 		{http.MethodGet, "/v1/videos/abc/content", http.StatusNotFound},
 	}

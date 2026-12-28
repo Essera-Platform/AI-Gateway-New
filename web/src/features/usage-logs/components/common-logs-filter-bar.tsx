@@ -39,6 +39,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { LogsCategoryFilter } from '@/features/essera/categories/logs-category-filter'
 import { useEsseraManaged } from '@/features/essera/use-essera-managed'
 import { getGroups } from '@/features/users/api'
 import { useMediaQuery } from '@/hooks'
@@ -92,6 +93,7 @@ function buildSearchSourceKey(values: {
   model?: unknown
   token?: unknown
   group?: unknown
+  category?: unknown
   username?: unknown
   requestId?: unknown
   upstreamRequestId?: unknown
@@ -104,6 +106,7 @@ function buildSearchSourceKey(values: {
     values.model,
     values.token,
     values.group,
+    values.category,
     values.username,
     values.requestId,
     values.upstreamRequestId,
@@ -158,6 +161,7 @@ export function CommonLogsFilterBar<TData>(
       model: searchParams.model,
       token: searchParams.token,
       group: searchParams.group,
+      category: searchParams.category,
       username: searchParams.username,
       requestId: searchParams.requestId,
       upstreamRequestId: searchParams.upstreamRequestId,
@@ -172,6 +176,7 @@ export function CommonLogsFilterBar<TData>(
       model: searchParams.model || undefined,
       token: searchParams.token || undefined,
       group: searchParams.group || undefined,
+      category: searchParams.category || undefined,
       username: searchParams.username || undefined,
       requestId: searchParams.requestId || undefined,
       upstreamRequestId: searchParams.upstreamRequestId || undefined,
@@ -188,6 +193,7 @@ export function CommonLogsFilterBar<TData>(
     searchParams.model,
     searchParams.token,
     searchParams.group,
+    searchParams.category,
     searchParams.username,
     searchParams.requestId,
     searchParams.upstreamRequestId,
@@ -274,7 +280,11 @@ export function CommonLogsFilterBar<TData>(
 
   const hasTypeFilter = logType !== LOG_TYPE_ALL_VALUE
   const hasAdditionalFilters =
-    !!filters.model || !!filters.group || hasTypeFilter || hasExpandedFilters
+    !!filters.model ||
+    !!filters.group ||
+    !!filters.category ||
+    hasTypeFilter ||
+    hasExpandedFilters
 
   const expandedFilterCount = [
     filters.token,
@@ -347,7 +357,15 @@ export function CommonLogsFilterBar<TData>(
       />
     </LogsFilterField>
   )
-  const groupFilter = managed ? null : (
+  // Modified by Essera, 2026-12: a managed gateway filters by spend category instead.
+  const groupFilter = managed ? (
+    <LogsFilterField>
+      <LogsCategoryFilter
+        value={filters.category || ''}
+        onChange={(value) => handleChange('category', value)}
+      />
+    </LogsFilterField>
+  ) : (
     <LogsFilterField className={sensitiveInputClass}>
       <Combobox
         options={groupOptions}
@@ -513,8 +531,9 @@ export function CommonLogsFilterBar<TData>(
         </>
       }
       mobileFilterCount={
-        [filters.model, filters.group, hasTypeFilter].filter(Boolean).length +
-        expandedFilterCount
+        [filters.model, filters.group, filters.category, hasTypeFilter].filter(
+          Boolean
+        ).length + expandedFilterCount
       }
       hasAdvancedActiveFilters={hasExpandedFilters}
       advancedFilterCount={expandedFilterCount}

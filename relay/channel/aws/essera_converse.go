@@ -727,7 +727,7 @@ func converseStreamAsOpenAI(c *gin.Context, info *relaycommon.RelayInfo, upstrea
 		return nil, types.NewOpenAIError(fmt.Errorf("read ConverseStream: %w", err), types.ErrorCodeBadResponse, http.StatusBadGateway)
 	}
 	info.SetFirstResponseTime()
-	state := &converseStreamState{id: helper.GetResponseID(c), model: info.UpstreamModelName, created: common.GetTimestamp(), toolIndexes: map[int]int{}}
+	state := &converseStreamState{id: helper.GetResponseID(c), model: responseModel(info), created: common.GetTimestamp(), toolIndexes: map[int]int{}}
 	reader, writer := io.Pipe()
 	go func() {
 		defer upstream.Body.Close()
@@ -763,7 +763,7 @@ func converseResponseAsOpenAI(c *gin.Context, info *relaycommon.RelayInfo, reply
 	if err := common.Unmarshal(reply.body, &response); err != nil {
 		return nil, types.NewOpenAIError(fmt.Errorf("decode Converse response: %w", err), types.ErrorCodeBadResponseBody, http.StatusBadGateway)
 	}
-	body, err := common.Marshal(openAIChatFromConverse(helper.GetResponseID(c), info.UpstreamModelName, &response))
+	body, err := common.Marshal(openAIChatFromConverse(helper.GetResponseID(c), responseModel(info), &response))
 	if err != nil {
 		return nil, types.NewOpenAIError(err, types.ErrorCodeJsonMarshalFailed, http.StatusInternalServerError)
 	}

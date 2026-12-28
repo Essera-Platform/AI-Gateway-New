@@ -131,6 +131,13 @@ export const Route = createRootRouteWithContext<{
         throw redirect({ to: '/', replace: true })
       }
     }
+    // Modified by Essera, 2026-12: a managed gateway initializes itself and closes the setup API.
+    if (!setupStatusChecked) {
+      const status = await context.queryClient
+        .fetchQuery(statusQueryOptions)
+        .catch(() => null)
+      if (status?.essera_managed === true) setupStatusChecked = true
+    }
 
     const pathname = location?.pathname || ''
     const needsSetupCheck =

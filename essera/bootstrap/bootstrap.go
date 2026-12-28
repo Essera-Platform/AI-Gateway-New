@@ -6,8 +6,10 @@ package bootstrap
 import (
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/essera/configsync"
 	"github.com/QuantumNous/new-api/essera/settings"
 	"github.com/QuantumNous/new-api/model"
@@ -28,10 +30,14 @@ var serviceTokenKey string
 // ServiceTokenKey is the key of the token Essera requests run as; never handed out.
 func ServiceTokenKey() string { return serviceTokenKey }
 
-// Run makes sure the service user, its token and the group exist, and that new-api keeps no
-// second copy of the usage ledger. Only the master node writes; every node reads the token.
+// Run marks the database initialized and makes sure the service user, its token and the group
+// exist, and that new-api keeps no second copy of the usage ledger. Only the master node
+// writes; every node reads the token.
 func Run() error {
 	if common.IsMasterNode {
+		if err := ensureSetup(); err != nil {
+			return err
+		}
 		if err := ensureOptions(); err != nil {
 			return err
 		}
@@ -39,6 +45,7 @@ func Run() error {
 			return err
 		}
 	}
+	constant.Setup = true
 	user, err := ensureServiceUser()
 	if err != nil {
 		return err
@@ -48,6 +55,21 @@ func Run() error {
 		return err
 	}
 	serviceTokenKey = token.Key
+	return nil
+}
+
+// ensureSetup records the database as initialized, which new-api's setup wizard would do along
+// with creating a root user. A managed gateway needs no root user: the Console administers it.
+func ensureSetup() error {
+	if model.GetSetup() == nil {
+		for _, option := range []string{"SelfUseModeEnabled", "DemoSiteEnabled"} {
+			if err := model.UpdateOption(option, strconv.FormatBool(false)); err != nil {
+				return err
+			}
+		}
+		setup := model.Setup{Version: common.Version, InitializedAt: time.Now().Unix()}
+		return model.DB.Create(&setup).Error
+	}
 	return nil
 }
 

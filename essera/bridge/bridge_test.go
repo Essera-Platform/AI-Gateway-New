@@ -230,3 +230,20 @@ func TestProviderModelsListWhatTheProviderOffersOurKey(t *testing.T) {
 	assert.Equal(t, http.StatusBadGateway, code)
 	assert.NotContains(t, answer["message"], "401", "the provider's own error stays in the Gateway's log")
 }
+
+func TestAConnectionTestAsksAnActiveTextModel(t *testing.T) {
+	sample := snapshottest.Sample()
+	bedrock := &sample.Providers.Providers[1]
+	bedrock.Models = append([]snapshot.ProviderModel{
+		{Key: "amazon.nova-2-sonic-v1:0", Modality: "audio", Status: snapshot.StatusActive},
+		{Key: "amazon.titan-embed-text-v2:0", Modality: "embedding", Status: snapshot.StatusActive},
+		{Key: "amazon.nova-old", Modality: "text", Status: snapshot.StatusDisabled},
+	}, bedrock.Models...)
+	bedrock.Models = append(bedrock.Models, snapshot.ProviderModel{Key: "amazon.nova-micro-v1:0", Modality: "text", Status: snapshot.StatusActive})
+	view := snapshot.NewView(7, sample)
+
+	assert.Equal(t, "amazon.nova-micro-v1:0", ConnectionTestModel(view, "bedrock"), "Amazon's own, no Marketplace agreement")
+	assert.Equal(t, "gpt-4o", ConnectionTestModel(view, "openai"))
+	assert.Empty(t, ConnectionTestModel(view, "unknown"))
+	assert.Empty(t, ConnectionTestModel(nil, "openai"))
+}

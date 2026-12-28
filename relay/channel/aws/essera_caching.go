@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/essera/policy"
 	"github.com/QuantumNous/new-api/essera/settings"
+	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/QuantumNous/new-api/essera/usage"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/gin-gonic/gin"
@@ -29,7 +30,7 @@ var cachingFor = func(c *gin.Context, info *relaycommon.RelayInfo) policy.Cachin
 		return policy.CachingOff
 	}
 	request, _ := value.(*policy.Request)
-	return request.PromptCaching(usage.ProviderOf(info.ChannelId), info.OriginModelName, time.Now())
+	return request.PromptCaching(usage.ProviderOf(info.ChannelId), usage.ModelKey(nil, info), time.Now())
 }
 
 // decideCaching keeps the request's caching for the conversions that do not see the relay info.
@@ -169,4 +170,16 @@ func blocksFixed(value json.RawMessage, fix cacheControlFix) json.RawMessage {
 		return value
 	}
 	return encoded
+}
+
+// responseModel is the model an answer names: on a managed gateway the model's public name
+// (snapshot.PublicName), since a Bedrock id names the provider, also when the request used one.
+func responseModel(info *relaycommon.RelayInfo) string {
+	if settings.Managed() {
+		return snapshot.PublicName(info.OriginModelName)
+	}
+	if info.ChannelMeta == nil {
+		return info.OriginModelName
+	}
+	return info.UpstreamModelName
 }

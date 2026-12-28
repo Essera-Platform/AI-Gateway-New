@@ -146,6 +146,7 @@ Transitive dependencies should be audited before a final external release.
 | web      | production  | npm       | `qrcode.react`                                          | `4.2.0`                              | ISC                     |
 | web      | production  | npm       | `react`                                                 | `19.2.7`                             | MIT                     |
 | web      | production  | npm       | `react-day-picker`                                      | `10.0.1`                             | MIT                     |
+| web      | production  | npm       | `react-colorful`                                        | `5.8.0`                              | MIT                     |
 | web      | production  | npm       | `react-dom`                                             | `19.2.7`                             | MIT                     |
 | web      | production  | npm       | `react-hook-form`                                       | `7.82.0`                             | MIT                     |
 | web      | production  | npm       | `react-i18next`                                         | `17.0.10`                            | MIT                     |

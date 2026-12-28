@@ -264,6 +264,7 @@ type UsageRow struct {
 	BillableCurrency *string  `json:"billable_currency"`
 	Status           string   `json:"status"`
 	KeyID            *string  `json:"key_id"`
+	CategoryID       *string  `json:"category_id"`
 	EndUser          *string  `json:"end_user"`
 	LatencyMS        *int64   `json:"latency_ms"`
 }
@@ -335,14 +336,19 @@ func GetMe(ctx context.Context, personID string) (*Me, error) {
 // UsageFilter narrows the usage rows; empty fields do not.
 type UsageFilter struct {
 	Window
-	Model, KeyID   string
+	Models         []string
+	KeyID          string
+	Category       string // a category's id, or NoCategory
 	Page, PageSize int
 }
 
 func GetUsage(ctx context.Context, personID string, filter UsageFilter) (*Page[UsageRow], error) {
 	query := filter.values(paging(filter.Page, filter.PageSize))
-	if filter.Model != "" {
-		query.Set("model", filter.Model)
+	for _, model := range filter.Models {
+		query.Add("model", model)
+	}
+	if filter.Category != "" {
+		query.Set("category", filter.Category)
 	}
 	if filter.KeyID != "" {
 		query.Set("key_id", filter.KeyID)

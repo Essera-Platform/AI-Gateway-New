@@ -6,6 +6,7 @@
 package keys
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/essera/auth"
+	"github.com/QuantumNous/new-api/essera/consoleapi"
 	"github.com/QuantumNous/new-api/essera/identity"
 	"github.com/QuantumNous/new-api/essera/records"
 	"github.com/QuantumNous/new-api/essera/settings"
@@ -49,6 +51,10 @@ var (
 	ErrNotAPerson  = errors.New("Keys are created by the people of a Console customer.")
 	ErrExpiryEnded = errors.New("Choose an expiry in the future.")
 	ErrNameMissing = errors.New("Give the key a name.")
+	// ErrCategoryMissing: once a customer has spend categories, every new key is in one.
+	ErrCategoryMissing     = errors.New("Choose a spend category for the key.")
+	ErrCategoryUnknown     = errors.New("This spend category does not exist or is archived.")
+	ErrCategoryUncheckable = errors.New("The spend categories cannot be checked right now. Try again in a moment.")
 	// ErrStateIsConsoles refuses changing a key in place: its state is what the Console
 	// publishes, so a key it revoked, or one that expired, cannot be enabled again.
 	ErrStateIsConsoles = errors.New("This is managed in the Essera Operations Console.")
@@ -56,11 +62,45 @@ var (
 
 // Created is a new key; Key is shown to its person once and kept nowhere.
 type Created struct {
-	TokenID   int       `json:"id"`
-	KeyID     string    `json:"key_id"`
-	Key       string    `json:"key"`
-	Name      string    `json:"name"`
-	ExpiresAt time.Time `json:"expires_at"`
+	TokenID    int       `json:"id"`
+	KeyID      string    `json:"key_id"`
+	Key        string    `json:"key"`
+	Name       string    `json:"name"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	CategoryID *string   `json:"category_id"`
+}
+
+// Categories lists a person's customer's spend categories; replaced in tests.
+var Categories = func(ctx context.Context, personID string) ([]consoleapi.Category, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return consoleapi.GetCategories(ctx, personID)
+}
+
+// category checks the chosen category: one of the customer's active categories, required
+// once the customer has any.
+func category(ctx context.Context, personID, chosen string) (*string, error) {
+	categories, err := Categories(ctx, personID)
+	if err != nil {
+		return nil, ErrCategoryUncheckable
+	}
+	active := 0
+	for _, c := range categories {
+		if c.Archived {
+			continue
+		}
+		active++
+		if c.ID == chosen {
+			return &c.ID, nil
+		}
+	}
+	if chosen != "" {
+		return nil, ErrCategoryUnknown
+	}
+	if active > 0 {
+		return nil, ErrCategoryMissing
+	}
+	return nil, nil
 }
 
 type createdEvent struct {
@@ -75,6 +115,7 @@ type createdEvent struct {
 	CustomerID string    `json:"customer_id"`
 	EndUserID  *string   `json:"end_user_id"`
 	ExpiresAt  time.Time `json:"expires_at"`
+	CategoryID *string   `json:"category_id,omitempty"`
 }
 
 type revokedEvent struct {
@@ -92,9 +133,9 @@ func Digest(key string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Create makes a key for an active person. requestedExpiry is the chosen end in unix seconds,
-// or zero or less for none; a key never lasts longer than Lifetime.
-func Create(userID int, name string, requestedExpiry int64, now time.Time) (*Created, error) {
+// Create makes a key for an active person in the spend category categoryID. requestedExpiry is
+// the chosen end in unix seconds, or zero or less for none; a key never lasts longer than Lifetime.
+func Create(ctx context.Context, userID int, name, categoryID string, requestedExpiry int64, now time.Time) (*Created, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, ErrNameMissing
@@ -109,11 +150,15 @@ func Create(userID int, name string, requestedExpiry int64, now time.Time) (*Cre
 	}
 	now = now.UTC().Truncate(time.Second)
 	expiresAt := now.Add(Lifetime)
+	if requestedExpiry > 0 && !time.Unix(requestedExpiry, 0).After(now) {
+		return nil, ErrExpiryEnded
+	}
+	categoryRef, err := category(ctx, person.ID, strings.TrimSpace(categoryID))
+	if err != nil {
+		return nil, err
+	}
 	if requestedExpiry > 0 {
 		chosen := time.Unix(requestedExpiry, 0).UTC()
-		if !chosen.After(now) {
-			return nil, ErrExpiryEnded
-		}
 		if chosen.Before(expiresAt) {
 			expiresAt = chosen
 		}
@@ -132,7 +177,7 @@ func Create(userID int, name string, requestedExpiry int64, now time.Time) (*Cre
 		return nil, err
 	}
 	key := keyPrefix + id + secret
-	created := &Created{KeyID: "k_" + id, Key: key, Name: name, ExpiresAt: expiresAt}
+	created := &Created{KeyID: "k_" + id, Key: key, Name: name, ExpiresAt: expiresAt, CategoryID: categoryRef}
 	token := model.Token{
 		UserId: userID,
 		Name:   created.Name,
@@ -150,12 +195,13 @@ func Create(userID int, name string, requestedExpiry int64, now time.Time) (*Cre
 		Type: "credential.created", EventID: "gw-key-" + created.KeyID + "-created", TS: now,
 		KeyID: created.KeyID, KeySHA256: Digest(key), KeyPrefix: key[:len(keyPrefix)+4], Name: created.Name,
 		PersonID: person.ID, CustomerID: person.CustomerID, EndUserID: person.EndUserID, ExpiresAt: expiresAt,
+		CategoryID: categoryRef,
 	}
 	err = model.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&token).Error; err != nil {
 			return err
 		}
-		row := records.Key{KeyID: created.KeyID, TokenID: token.Id, UserID: userID, PersonID: person.ID, CustomerID: person.CustomerID, ExpiresAt: expiresAt, CreatedAt: now}
+		row := records.Key{KeyID: created.KeyID, TokenID: token.Id, UserID: userID, PersonID: person.ID, CustomerID: person.CustomerID, CategoryID: categoryRef, ExpiresAt: expiresAt, CreatedAt: now}
 		if err := tx.Create(&row).Error; err != nil {
 			return err
 		}

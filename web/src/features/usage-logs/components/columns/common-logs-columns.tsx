@@ -36,6 +36,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { KeyCategoryCell } from '@/features/essera/categories/key-category-cell'
 import { EsseraOtherUnits } from '@/features/essera/measured-units'
 import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
 import {
@@ -661,6 +662,10 @@ export function useCommonLogsColumns(
                 )}
               </Tooltip>
             </TooltipProvider>
+            {/* Modified by Essera, 2026-12: the key's spend category. */}
+            {other?.essera && (
+              <KeyCategoryCell categoryId={other.essera.category_id ?? null} />
+            )}
             {(group || groupRatio != null) && (
               <span className='block max-w-full truncate text-xs leading-none'>
                 {group ? (

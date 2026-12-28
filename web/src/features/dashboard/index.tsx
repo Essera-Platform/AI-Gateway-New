@@ -87,6 +87,12 @@ const LazyLogStatCards = lazy(() =>
   }))
 )
 
+// Modified by Essera, 2026-12: the spend by spend category on a managed gateway.
+const LazySpendByCategoryChart = lazy(() =>
+  import('@/features/essera/categories/spend-by-category-chart').then((m) => ({
+    default: m.SpendByCategoryChart,
+  }))
+)
 const LazyModelCharts = lazy(() =>
   import('./components/models/model-charts').then((m) => ({
     default: m.ModelCharts,
@@ -389,6 +395,13 @@ export function Dashboard() {
                   />
                 </Suspense>
               </FadeIn>
+              {managed && (
+                <FadeIn delay={0.12}>
+                  <Suspense fallback={<ModelChartsFallback />}>
+                    <LazySpendByCategoryChart filters={modelFilters} />
+                  </Suspense>
+                </FadeIn>
+              )}
               <FadeIn delay={0.15}>
                 <Suspense fallback={<ModelChartsFallback />}>
                   <LazyModelCharts

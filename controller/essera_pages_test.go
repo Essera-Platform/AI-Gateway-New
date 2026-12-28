@@ -16,6 +16,8 @@ import (
 	"github.com/QuantumNous/new-api/essera/apidocs"
 	"github.com/QuantumNous/new-api/essera/availability"
 	"github.com/QuantumNous/new-api/essera/consoleapi"
+	"github.com/QuantumNous/new-api/essera/keys"
+	"github.com/QuantumNous/new-api/essera/records"
 	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/QuantumNous/new-api/essera/snapshot/snapshottest"
 	"github.com/QuantumNous/new-api/model"
@@ -374,6 +376,12 @@ func TestTheModelSquareShowsAPersonOnlyTheirModelsWithTheConsolesPrices(t *testi
 	console, users := consolePages(t)
 	limited := snapshottest.Sample()
 	limited.Accounts.EndUsers[0].Limits.Models = []string{"openai/gpt-4o"} // user-1, narrower than the customer
+	for i, provider := range limited.Providers.Providers {
+		if provider.Key == "acme" {
+			limited.Providers.Providers[i].Models = append(provider.Models, snapshot.ProviderModel{
+				Key: "acme.claude-sonnet", DisplayName: "Claude Sonnet", Modality: "text", Status: snapshot.StatusActive})
+		}
+	}
 	snapshot.Activate(snapshot.NewView(4, limited))
 	console.on("GET /internal/v1/prices", http.StatusOK, `{"data":[
 		{"provider":"openai","model":"gpt-4o","unit":"input_tokens","amount":"2.40","per_quantity":1000000,"currency":"USD"},
@@ -429,7 +437,8 @@ func TestTheModelSquareShowsAPersonOnlyTheirModelsWithTheConsolesPrices(t *testi
 	}
 	assert.Zero(t, console.callCount(), "a guest's list never asks the Console")
 	assert.ElementsMatch(t, []string{"gpt-4o", "claude-sonnet", "acme-1"}, names,
-		"a guest: the whole active catalog, without the model disabled in it (gpt-old), and gpt-4o once though two providers offer it")
+		"a guest: the whole active catalog, without the model disabled in it (gpt-old), gpt-4o once though two providers offer it, "+
+			"and Claude Sonnet once though Acme names it by a key of its own")
 	for _, entry := range models {
 		assert.NotContains(t, entry, "essera_prices", "a guest sees no prices")
 		assert.NotContains(t, entry, "essera_metrics", "a guest sees no metrics")
@@ -590,4 +599,92 @@ func TestTheLandingReadsThePlatformMetricsOnceAMinuteAndNothingWhileTheConsoleIs
 	console.server.Close()
 	platformMetrics.readAt = time.Now().Add(-2 * time.Minute)
 	assert.Nil(t, landing()["data"], "nothing rather than the old figures")
+}
+
+func TestPeopleSeeAModelByItsPublicName(t *testing.T) {
+	console, users := consolePages(t)
+	snapshot.Activate(snapshot.NewView(4, snapshottest.WithBedrockKeys(snapshottest.Sample())))
+	console.on("GET /internal/v1/prices", http.StatusOK, `{"data":[{"provider":"bedrock","model":"anthropic.claude-sonnet",
+		"unit":"input_tokens","amount":"3.00","per_quantity":1000000,"currency":"USD"}]}`)
+	console.on("GET /internal/v1/model-metrics", http.StatusOK, `{"data":[{"provider":"bedrock","model":"anthropic.claude-sonnet",
+		"availability_24h":99.5,"traffic_requests_24h":1,"probe_requests_24h":1,"checked_at":"2026-11-20T10:00:00Z"}]}`)
+	console.on("GET /internal/v1/usage", http.StatusOK, `{"data":[{"ts":"2026-11-19T10:00:00Z","provider":"bedrock",
+		"model":"anthropic.claude-sonnet","modality":"text","input_units":1,"output_units":1,"generated_units":0,"status":"succeeded"}],
+		"total":1,"page":1,"page_size":20}`)
+
+	square := page(t, users[snapshottest.AdminSub], http.MethodGet, "/api/pricing", "", GetPricing, "/api/pricing")
+	assert.Contains(t, square.raw, `"model_name":"claude-sonnet"`)
+	assert.Contains(t, square.raw, `"amount":"3.00"`)
+	assert.Contains(t, square.raw, `"availability_24h":99.5`)
+	assert.NotContains(t, square.raw, snapshottest.BedrockClaudeKey, "Bedrock's key names Bedrock, also in prices and metrics")
+
+	providerLists := page(t, users[snapshottest.AdminSub], http.MethodGet, "/api/models", "", DashboardListModels, "/api/models")
+	assert.Equal(t, `{"data":{},"success":true}`, providerLists.raw, "new-api's model lists by provider name the providers")
+
+	assert.Equal(t, []string{"claude-sonnet", "gpt-4o"}, esseraAvailableModels(users[snapshottest.AdminSub]))
+
+	logs := page(t, users[snapshottest.AdminSub], http.MethodGet, "/api/log/self?model_name=claude-sonnet", "", GetUserLogs, "/api/log/self")
+	require.True(t, logs.Success, logs.raw)
+	assert.Contains(t, console.lastCall(t).query, "model="+snapshottest.BedrockClaudeKey+"&", "the Console's ledger has the provider's key")
+	assert.Equal(t, "claude-sonnet", logs.Data["items"].([]any)[0].(map[string]any)["model_name"])
+}
+
+func TestSpendCategoriesAreTheConsolesAndOnlyAnAdminChangesThem(t *testing.T) {
+	console, users := consolePages(t)
+	admin, user := users[snapshottest.AdminSub], users[snapshottest.UserSub]
+	console.on("GET /internal/v1/categories", http.StatusOK, `{"data":[]}`)
+	created, err := keys.Create(context.Background(), user, "before categories", "", 0, time.Now())
+	require.NoError(t, err, "no category is asked for while the customer has none")
+
+	categories := `{"data":[{"id":"cat-1","name":"Support agent","color":"#0d9488","archived":false,"keys":0,"created_at":"2026-12-15T10:00:00Z"}]}`
+	console.on("GET /internal/v1/categories", http.StatusOK, categories)
+	listed := page(t, user, http.MethodGet, "/api/essera/categories", "", EsseraCategories, "/api/essera/categories")
+	require.True(t, listed.Success, listed.raw)
+	assert.Len(t, listed.Data["categories"], 1, "every person of the customer sees the categories")
+
+	calls := console.callCount()
+	refused := page(t, user, http.MethodPost, "/api/essera/categories", `{"name":"Mine","color":"#dc2626"}`, EsseraAddCategory, "/api/essera/categories")
+	assert.Equal(t, http.StatusForbidden, refused.status)
+	for _, body := range []string{`{"name":"  ","color":"#dc2626"}`, `{"name":"Sales","color":"chartreuse"}`, `{"name":"Sales","color":"teal"}`, `{"name":"Sales","color":"#12345"}`, `{"name":"Sales"}`, `{"name":"` + strings.Repeat("x", 61) + `","color":"#dc2626"}`} {
+		invalid := page(t, admin, http.MethodPost, "/api/essera/categories", body, EsseraAddCategory, "/api/essera/categories")
+		assert.Equal(t, http.StatusBadRequest, invalid.status, body)
+	}
+	assert.Equal(t, calls, console.callCount(), "refused on the Gateway before the Console is asked")
+
+	console.on("POST /internal/v1/categories", http.StatusCreated, `{"id":"cat-2","name":"Sales","color":"#d97706","archived":false,"keys":0,"created_at":"2026-12-15T11:00:00Z"}`)
+	added := page(t, admin, http.MethodPost, "/api/essera/categories", `{"name":" Sales ","color":" #D97706"}`, EsseraAddCategory, "/api/essera/categories")
+	require.Equal(t, http.StatusCreated, added.status, added.raw)
+	assert.JSONEq(t, `{"name":"Sales","color":"#d97706"}`, console.lastCall(t).body)
+	assert.Equal(t, snapshottest.AdminPersonID, console.lastCall(t).person)
+
+	console.on("POST /internal/v1/categories/cat-2/archive", http.StatusOK, `{"id":"cat-2","name":"Sales","color":"#d97706","archived":true,"keys":0,"created_at":"2026-12-15T11:00:00Z"}`)
+	archived := page(t, admin, http.MethodPost, "/api/essera/categories/cat-2/archive", "", EsseraArchiveCategory, "/api/essera/categories/:id/:action")
+	require.True(t, archived.Success, archived.raw)
+	assert.Equal(t, true, archived.Data["archived"])
+
+	assigned := "/api/essera/categories/keys/" + created.KeyID
+	console.on("PUT /internal/v1/keys/"+created.KeyID+"/category", http.StatusOK, `{"key_id":"`+created.KeyID+`","category_id":"cat-1"}`)
+	done := page(t, admin, http.MethodPut, assigned, `{"category_id":"cat-1"}`, EsseraAssignKeyCategory, "/api/essera/categories/keys/:key_id")
+	require.True(t, done.Success, done.raw)
+	var row records.Key
+	require.NoError(t, model.DB.Where("key_id = ?", created.KeyID).First(&row).Error)
+	require.NotNil(t, row.CategoryID)
+	assert.Equal(t, "cat-1", *row.CategoryID, "the keys page shows it at once")
+
+	console.on("PUT /internal/v1/keys/"+created.KeyID+"/category", http.StatusConflict, `{"error":{"message":"has one"}}`)
+	again := page(t, admin, http.MethodPut, assigned, `{"category_id":"cat-3"}`, EsseraAssignKeyCategory, "/api/essera/categories/keys/:key_id")
+	assert.Equal(t, http.StatusConflict, again.status, "a key's category is given once")
+
+	console.on("GET /internal/v1/usage/categories", http.StatusOK, `{"bucket":"day","rows":[
+		{"ts":"2026-12-14T00:00:00Z","category_id":"cat-1","requests":3,"input_units":10,"output_units":5,"generated_units":0,"cache_read_units":0,"cache_write_units":0,"cache_write_1h_units":0,"spend":{"USD":"0.50"}},
+		{"ts":"2026-12-14T00:00:00Z","category_id":null,"requests":1,"input_units":1,"output_units":1,"generated_units":0,"cache_read_units":0,"cache_write_units":0,"cache_write_1h_units":0,"spend":{"USD":"0.10"}}],
+		"total":{"requests":4,"spend":{"USD":"0.60"}},"truncated":false}`)
+	spend := page(t, user, http.MethodGet, "/api/essera/categories/spend?default_time=day", "", EsseraCategorySpend, "/api/essera/categories/spend")
+	require.True(t, spend.Success, spend.raw)
+	assert.Equal(t, "bucket=day", console.lastCall(t).query)
+	rows := spend.Data["rows"].([]any)
+	require.Len(t, rows, 2)
+	assert.EqualValues(t, 15, rows[0].(map[string]any)["tokens"])
+	assert.EqualValues(t, quotaOf("0.50"), rows[0].(map[string]any)["quota"])
+	assert.Nil(t, rows[1].(map[string]any)["category_id"], "the keys without a category")
 }

@@ -193,6 +193,25 @@ func LoadLatest(context.Context) error {
 	return nil
 }
 
+// Reproject projects the active version's providers into channels again, on the master at
+// start, so a release that changes how providers become channels applies now rather than at
+// the Console's next version.
+func Reproject() error {
+	view := snapshot.Current()
+	if view == nil || view.Snapshot.Providers == nil {
+		return nil
+	}
+	states, err := projectProviders(view.Snapshot.Providers, fallbackPriorities(view.Snapshot.Providers))
+	if err != nil {
+		return err
+	}
+	stateMu.Lock()
+	providerStates = states
+	stateMu.Unlock()
+	model.BumpSyncTopic(model.SyncTopicChannels)
+	return nil
+}
+
 // statesOfChannels rebuilds the provider states of a loaded version from the channels the
 // master projected, so every node reports the same thing.
 func statesOfChannels(s *snapshot.Snapshot) []ProviderState {

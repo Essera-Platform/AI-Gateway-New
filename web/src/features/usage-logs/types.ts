@@ -55,6 +55,8 @@ export interface CommonLogFilters extends CommonFilters {
   model?: string
   token?: string
   group?: string
+  /** Modified by Essera, 2026-12: a spend category's id, or none */
+  category?: string
   username?: string
   requestId?: string
   upstreamRequestId?: string
@@ -208,6 +210,7 @@ export interface LogOtherData {
     modality?: string
     currency?: string
     billable_amount?: string | null
+    category_id?: string // Modified by Essera, 2026-12
     status?: string
     generated_units?: number
     latency_ms?: number
@@ -539,6 +542,7 @@ export interface GetLogsParams {
   end_timestamp?: number
   channel?: number
   group?: string
+  category?: string // Modified by Essera, 2026-12
   request_id?: string
   upstream_request_id?: string
 }

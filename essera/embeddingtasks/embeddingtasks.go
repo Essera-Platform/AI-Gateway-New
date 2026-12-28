@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/essera/policy"
 	"github.com/QuantumNous/new-api/essera/records"
 	"github.com/QuantumNous/new-api/essera/settings"
+	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/QuantumNous/new-api/essera/usage"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay/channel/aws"
@@ -49,7 +50,7 @@ type Task struct {
 }
 
 func view(row records.EmbeddingTask) Task {
-	task := Task{Object: "embedding.task", TaskID: row.TaskID, Model: row.Model, Status: row.Status, FailReason: row.FailReason, CreatedAt: row.CreatedAt.Unix()}
+	task := Task{Object: "embedding.task", TaskID: row.TaskID, Model: snapshot.PublicName(row.Model), Status: row.Status, FailReason: row.FailReason, CreatedAt: row.CreatedAt.Unix()}
 	if row.FinishedAt != nil {
 		task.FinishedAt = row.FinishedAt.Unix()
 	}

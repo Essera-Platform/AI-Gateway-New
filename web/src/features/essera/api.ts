@@ -42,11 +42,13 @@ export interface EsseraCreatedKey {
   key: string
   name: string
   expires_at: string
+  category_id?: string | null
 }
 
 export async function createEsseraKey(payload: {
   name: string
   expired_time: number
+  category_id?: string
 }): Promise<{ success: boolean; message?: string; data?: EsseraCreatedKey }> {
   const res = await api.post('/api/token/', payload)
   return res.data

@@ -236,7 +236,7 @@ func awsHandler(c *gin.Context, info *relaycommon.RelayInfo, a *Adaptor) (*types
 	claudeInfo := &claude.ClaudeResponseInfo{
 		ResponseId:   helper.GetResponseID(c),
 		Created:      common.GetTimestamp(),
-		Model:        info.UpstreamModelName,
+		Model:        responseModel(info), // Modified by Essera, 2026-12
 		ResponseText: strings.Builder{},
 		Usage:        &dto.Usage{},
 	}
@@ -275,7 +275,7 @@ func awsStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, a *Adaptor) (
 	claudeInfo := &claude.ClaudeResponseInfo{
 		ResponseId:   helper.GetResponseID(c),
 		Created:      common.GetTimestamp(),
-		Model:        info.UpstreamModelName,
+		Model:        responseModel(info), // Modified by Essera, 2026-12
 		ResponseText: strings.Builder{},
 		Usage:        &dto.Usage{},
 	}

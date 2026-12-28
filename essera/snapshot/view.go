@@ -4,8 +4,10 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/shopspring/decimal"
@@ -25,6 +27,9 @@ type View struct {
 	providers   map[string]*Provider
 	models      map[string]*ProviderModel // provider_key/model_key
 	location    *time.Location
+
+	publicNames     *strings.Replacer
+	publicNamesOnce sync.Once
 }
 
 type endUserKey struct {
@@ -171,11 +176,41 @@ type Catalog struct {
 // geographyPrefixes name a Bedrock inference profile's geography, not the model's vendor.
 var geographyPrefixes = []string{"eu.", "us.", "us-gov.", "apac.", "jp.", "au.", "ca.", "global."}
 
+// ModelSet lists each model once across providers. Two providers' models are the same model
+// when they share a public name (PublicName), or a display name under keys of their own ("claude-fable-5" at
+// Anthropic, "anthropic.claude-fable-5" on Bedrock, both "Claude Fable 5"). Names compare
+// without case, hyphens or spacing: "GPT 5.4" on Bedrock is OpenAI's "GPT-5.4".
+type ModelSet struct {
+	keys  map[string]bool
+	names map[string]bool
+}
+
+func NewModelSet() *ModelSet {
+	return &ModelSet{keys: map[string]bool{}, names: map[string]bool{}}
+}
+
+// Add reports whether the model is new to the set, and adds it.
+func (s *ModelSet) Add(model ProviderModel) bool {
+	name := strings.Join(strings.FieldsFunc(strings.ToLower(model.DisplayName), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '.'
+	}), " ")
+	key := PublicName(model.Key)
+	if s.keys[key] || (name != "" && s.names[name]) {
+		return false
+	}
+	s.keys[key] = true
+	if name != "" {
+		s.names[name] = true
+	}
+	return true
+}
+
 // Catalog counts the distinct active models of the active providers and their families. A
 // family is the vendor a Bedrock model id starts with ("anthropic" in
 // "eu.anthropic.claude-sonnet-4-6"); a key without one counts as its provider's.
 func (v *View) Catalog() Catalog {
-	models := map[string]struct{}{}
+	models := NewModelSet()
+	count := 0
 	families := map[string]struct{}{}
 	for _, provider := range v.Providers() {
 		if provider.Status != StatusActive {
@@ -185,7 +220,9 @@ func (v *View) Catalog() Catalog {
 			if model.Status != StatusActive {
 				continue
 			}
-			models[model.Key] = struct{}{}
+			if models.Add(model) {
+				count++
+			}
 			family := provider.Key
 			id := model.Key
 			for _, prefix := range geographyPrefixes {
@@ -200,7 +237,7 @@ func (v *View) Catalog() Catalog {
 			families[family] = struct{}{}
 		}
 	}
-	return Catalog{Models: len(models), Families: len(families)}
+	return Catalog{Models: count, Families: len(families)}
 }
 
 // Narrow applies a child's own restrictions to its parent's: a list keeps only what both

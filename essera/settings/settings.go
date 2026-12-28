@@ -32,6 +32,11 @@ func AWSEndpoint() string {
 	return common.GetEnvOrDefaultString("ESSERA_AWS_ENDPOINT", "")
 }
 
+// CognitoEndpoint points sign-in at a local stand-in for the user-pool API in development.
+func CognitoEndpoint() string {
+	return common.GetEnvOrDefaultString("ESSERA_COGNITO_ENDPOINT", "")
+}
+
 // Enabled is true when the Gateway should connect to the Console's pipeline.
 func Enabled() bool {
 	return Managed() && Environment() != ""

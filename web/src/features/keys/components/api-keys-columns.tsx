@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 // Modified by Essera, 2026-11: a managed gateway hides what the Console owns (quota, group, model and IP limits) and shows a key's Console state.
+// Modified by Essera, 2026-12: and each key's spend category.
 import { useQuery } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
 import { useMemo } from 'react'
@@ -24,6 +25,7 @@ import { useTranslation } from 'react-i18next'
 
 import { StatusBadge } from '@/components/status-badge'
 import { Checkbox } from '@/components/ui/checkbox'
+import { KeyCategoryCell } from '@/features/essera/categories/key-category-cell'
 import { managedKeyStatus } from '@/features/essera/key-status'
 import { useEsseraManaged } from '@/features/essera/use-essera-managed'
 import { useMediaQuery } from '@/hooks'
@@ -122,6 +124,15 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         ),
         size: 180,
         meta: { mobileTitle: true },
+      },
+      {
+        id: 'category',
+        header: t('Category'),
+        cell: ({ row }) => (
+          <KeyCategoryCell categoryId={row.original.category_id} />
+        ),
+        enableSorting: false,
+        size: 160,
       },
       {
         accessorKey: 'status',
@@ -266,7 +277,7 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
                   ('accessorKey' in column ? String(column.accessorKey) : '')
               )
           )
-        : columns,
+        : columns.filter((column) => column.id !== 'category'),
     [columns, managed]
   )
 }

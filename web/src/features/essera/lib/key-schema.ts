@@ -9,8 +9,16 @@ export function daysFromNow(days: number, now = Date.now()): Date {
   return new Date(now + days * DAY_MS)
 }
 
-export function getKeySchema(t: TFunction, now = () => Date.now()) {
+/** requireCategory once the customer has active spend categories: every new key is in one. */
+export function getKeySchema(
+  t: TFunction,
+  now = () => Date.now(),
+  requireCategory = false
+) {
   return z.object({
+    categoryId: requireCategory
+      ? z.string().min(1, t('Choose a spend category for the key.'))
+      : z.string(),
     name: z.string().trim().min(1, t('Please enter a name')),
     expiresAt: z
       .date()
@@ -30,5 +38,6 @@ export function toKeyPayload(values: KeyValues) {
   return {
     name: values.name,
     expired_time: Math.floor(values.expiresAt.getTime() / 1000),
+    ...(values.categoryId ? { category_id: values.categoryId } : {}),
   }
 }

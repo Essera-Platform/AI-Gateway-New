@@ -41,11 +41,12 @@ export const MANAGED_CLOSED_PATHS = [
 
 /**
  * Public pages a managed gateway does not serve, whose APIs the server closes: the About page
- * and the rankings, and new-api's own registration, password reset and OAuth sign-in (people
- * sign in through Essera).
+ * and the rankings, new-api's own registration, password reset and OAuth sign-in (people
+ * sign in through Essera), and its setup wizard (a managed gateway initializes itself).
  */
 export const MANAGED_CLOSED_PUBLIC_PATHS = [
   '/about',
+  '/setup',
   '/rankings',
   '/sign-up',
   '/register',

@@ -53,6 +53,14 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/essera/people":             accessTokenSessionRule,
 	"POST /api/essera/people/:id/:action": accessTokenSessionRule,
 	"DELETE /api/essera/people/:id":       accessTokenSessionRule,
+	// Modified by Essera, 2026-12: spend categories, in the browser only.
+	"GET /api/essera/categories":              accessTokenSessionRule,
+	"GET /api/essera/categories/spend":        accessTokenSessionRule,
+	"GET /api/essera/categories/keys":         accessTokenSessionRule,
+	"PUT /api/essera/categories/keys/:key_id": accessTokenSessionRule,
+	"POST /api/essera/categories":             accessTokenSessionRule,
+	"PATCH /api/essera/categories/:id":        accessTokenSessionRule,
+	"POST /api/essera/categories/:id/:action": accessTokenSessionRule,
 	// Modified by Essera, 2026-11: an admin reads the service status in the browser only.
 	"GET /api/essera/status":              accessTokenSessionRule,
 	"GET /api/essera/openapi.json":        accessTokenSessionRule, // Modified by Essera, 2026-11: the API Docs page

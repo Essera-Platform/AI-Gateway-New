@@ -9,6 +9,7 @@ Essera adds identifiers and never removes upstream ones. The rules for Issues an
 - **CI:** GitHub Actions workflows build the backend and frontend images, push them to Amazon ECR and deploy them to the `essera-dev` ECS cluster. The upstream workflows are kept in `.github/workflows-disabled/`.
 - **Dockerfiles:** `Dockerfile.backend` and `Dockerfile.frontend`. The frontend is an nginx image that proxies the API and relay paths to the backend.
 - **Observability:** OpenTelemetry export from the backend (`pkg/telemetry`) and Grafana Faro in the web frontend.
+- **Dependabot:** `.github/dependabot.yml` updates Go modules, the web's bun packages, the Docker base images and GitHub Actions once a month, grouped, minor and patch only (2026-12).
 
 ## 2026-11 — Integration with the Essera Operations Console
 
@@ -151,7 +152,7 @@ One deny-list in `essera/managed` closes what the Gateway does not use when the 
 | `ESSERA_SIGN_IN` | `email_otp` (default; the pool must send email through SES) or `password` |
 | `ESSERA_PUBLIC_URL` | Optional: the address people call the Gateway at, shown in the web UI and its example requests. Without it, the first `SESSION_COOKIE_TRUSTED_URL`; without either, new-api's `ServerAddress` |
 | `BEDROCK_OUTPUT_BUCKET` | The bucket, in the Bedrock provider's region, that asynchronous invocations (embedding tasks) write to; the task role needs `bedrock:InvokeModel` and `bedrock:GetAsyncInvoke` on `async-invoke/*`, and `s3:PutObject` and `s3:GetObject` on the bucket |
-| `ESSERA_AWS_ENDPOINT`, `ESSERA_JWKS_URL`, `ESSERA_PROVIDER_BASE_URLS` | Development only: local stand-ins for AWS, Cognito and providers |
+| `ESSERA_AWS_ENDPOINT`, `ESSERA_JWKS_URL`, `ESSERA_COGNITO_ENDPOINT`, `ESSERA_PROVIDER_BASE_URLS` | Development only: local stand-ins for AWS, Cognito (its keys and, since 2026-12, its user-pool API) and providers |
 
 ### Database
 
@@ -533,3 +534,99 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | File | Change |
 | --- | --- |
 | `essera/bridge/telemetry.go`, `bridge_test.go` | Availability and failed requests without the customer's malformed requests |
+
+## A managed gateway initializes itself, with no root user (2026-12)
+
+- **Setup:** new-api's setup wizard let whoever opened a fresh gateway first create its root user. A managed gateway now records itself initialized at start (self-use and demo modes off) and needs no root user, since the Console administers it; `/api/setup` (GET and POST) is closed and the `/setup` page redirects home.
+
+| File | Change |
+| --- | --- |
+| `essera/bootstrap/bootstrap.go`, `bootstrap_test.go` | The setup record and options at start; `constant.Setup` on every node |
+| `essera/managed/managed.go`, `managed_test.go` | `/api/setup` closed |
+| `web/src/features/essera/menu.ts`, `__tests__/menu.test.ts`, `web/src/routes/__root.tsx` | `/setup` closed; no setup check on a managed gateway |
+
+## A connection test asks a text model (2026-12)
+
+- **Connection test:** the Console's "Run connection test" sent its chat request to the channel's first model, which on Bedrock can be a speech or embedding model that takes no chat request ("This action doesn't support the model that you provided"). It now asks an active text model of the provider from the Console's configuration, Amazon's own first on Bedrock (no Marketplace agreement).
+
+| File | Change |
+| --- | --- |
+| `essera/bridge/tests.go`, `bridge_test.go` | `ConnectionTestModel`; the test passes it on |
+| `controller/essera.go` | The channel test takes the model it is given |
+
+## Each model once in the Model Square (2026-12)
+
+- **Model Square:** a model two providers serve under keys of their own ("claude-fable-5" at Anthropic, "anthropic.claude-fable-5" on Bedrock) was listed twice. It is now listed once, by the first provider that offers it to the reader: two providers' models are the same model when they share a key or a display name, compared without case, hyphens or spacing ("GPT 5.4" and "GPT-5.4"). The landing page's model count counts them the same way.
+
+| File | Change |
+| --- | --- |
+| `essera/snapshot/view.go`, `view_test.go` | `ModelSet`; `Catalog` counts with it |
+| `controller/essera_pages.go`, `essera_pages_test.go` | The Model Square lists with it |
+
+## Models by their public names (2026-12)
+
+- **Public names:** a Bedrock model id names Bedrock: its inference profile's geography and the vendor before the first dot ("us.anthropic.claude-fable-5"). People now see and call each model by its public name, the id without them ("claude-fable-5", as Anthropic itself calls it; "nova-2-lite-v1:0"); a version's dot stays ("gpt-5.4", "llama3.1-70b"). The Model Square, `/v1/models`, the Playground's and API docs' model lists, usage logs and the dashboard show public names; answers name the model as the request did. Bedrock ids are still accepted.
+- **Routing:** each projected channel also answers to its models' public names, mapped to their keys (new-api's model mapping). A public name is allowed on every entitled provider that serves the model under it, so "claude-fable-5" may go to Anthropic or to Bedrock by the channels' priority.
+- **Billing:** usage is reported with the key of the provider that served the request (`usage.ModelKey`), so the Console prices it by that provider's rates; prompt caching is decided by the same key. A usage-log filter by a public name asks the Console for every key it stands for.
+
+| File | Change |
+| --- | --- |
+| `essera/snapshot/names.go`, `names_test.go`, `view.go`, `snapshottest/sample.go` | `PublicName`, `ModelKey`, `ModelKeys`; `ModelSet` by public name |
+| `essera/configsync/channels.go`, `configsync_test.go` | Public names and their mapping on each channel |
+| `essera/policy/policy.go`, `policy_test.go` | Public names allowed |
+| `essera/usage/usage.go`, `usage_test.go`, `relay/channel/aws/essera_caching.go`, `essera_marengo.go`, `essera_sonic.go` | The provider's key reported and priced |
+| `essera/consoleapi/consoleapi.go`, `controller/essera_pages.go`, `controller/essera.go`, `essera_pages_test.go` | Public names on the pages; the usage filter by every key |
+| `controller/model.go` | `/v1/models` lists public names only |
+| `relay/channel/aws/relay-aws.go`, `essera_converse.go`, `adaptor.go` | Answers name the requested model |
+
+## Providers projected again at start (2026-12)
+
+- **Start-up:** the master projects the active version's providers into channels again when it starts, so a release that changes the projection (such as the public names above) applies at once instead of at the Console's next version.
+
+| File | Change |
+| --- | --- |
+| `essera/configsync/apply.go`, `configsync_test.go`, `essera/essera.go` | `Reproject` on the master at start |
+
+## No provider model id anywhere a person looks (2026-12)
+
+- **Relay answers:** on a managed gateway every answer of a relay route (`/v1`, the Playground, the Gemini and Anthropic formats, embedding tasks) has each provider model id of the catalog, also behind a Bedrock geography, replaced with its public name (`middleware.EsseraPublicNames`, `snapshot.View.PublicNames`), whatever the provider or new-api put in the body or stream; such answers go without a Content-Length. Operators' pages are left as they are.
+- **Named explicitly:** an answer names the model by its public name also when the request used a Bedrock id; so do Nova Sonic's session events (WebSocket, outside the writer) and an embedding task. The Model Square's prices and metrics name the public name.
+- **Errors:** a provider's error has its model ids as public names and AWS resource names (ARNs, which carry the account) as "the model".
+- **Model lists:** `/api/models` (new-api's lists by provider) is empty for a person; `/v1/models/{id}` answers only the caller's models, by public name, also when asked by a Bedrock id.
+
+| File | Change |
+| --- | --- |
+| `middleware/essera_public_names.go`, `_test.go`, `router/relay-router.go` | The relay answer writer |
+| `essera/snapshot/names.go`, `view.go`, `names_test.go` | `PublicNames` |
+| `essera/providernames/providernames.go`, `_test.go` | Model ids and ARNs in errors |
+| `relay/channel/aws/essera_caching.go`, `essera_sonic.go`, `essera/embeddingtasks/embeddingtasks.go` | Public names in answers, sessions and tasks |
+| `controller/essera_pages.go`, `controller/essera.go`, `controller/model.go`, `essera_pages_test.go` | Prices and metrics; `/api/models`; `/v1/models/{id}` |
+
+## Spend categories (2026-12)
+
+- **Categories:** a customer's admin groups the customer's API keys into spend categories (a department, an AI agent, a project), each a name and a colour (one of ten, or any picked on a colour picker, kept as `#rrggbb`), kept by the Console. The admin adds, renames, recolours, archives and restores them on the new Spend Categories page; any person of the customer reads them.
+- **Keys:** once the customer has an active category, every new key is made in one; the Gateway checks the choice against the Console's list and sends it with `credential.created`. A key keeps its category. Keys made before the categories are given one, once, by the admin.
+- **Spend:** the usage logs show each request's category under its key and filter by category (or keys without one); the dashboard shows the spend by category over the chosen window, each category in its colour.
+
+| File | Change |
+| --- | --- |
+| `essera/consoleapi/categories.go`, `consoleapi.go` | The Console's category, key and spend-by-category reads and changes; the usage filter by category |
+| `essera/keys/keys.go`, `essera/records/records.go`, `middleware/essera_test.go` | A key's category: checked, stored and sent to the Console |
+| `controller/essera_categories.go`, `controller/essera_pages.go`, `essera_pages_test.go` | `/api/essera/categories` pages; the category on usage logs |
+| `controller/token.go`, `controller/essera.go` | A new key's `category_id`, and each key's category in the keys list |
+| `router/api-router.go`, `middleware/access_token_routes.go`, `pkg/jsplugin/routing.go` | The category routes, browser sessions only; the page path reserved |
+| `web/src/features/essera/categories/`, `lib/category-schema.ts`, `routes/_authenticated/spend-categories/`, `hooks/use-sidebar-view.ts` | The Spend Categories page and its menu entry |
+| `web/src/features/essera/key-create-drawer.tsx`, `lib/key-schema.ts`, `api.ts`, `web/src/features/keys/` | The category of a new key; the category column of the keys table |
+| `web/src/features/usage-logs/`, `routes/_authenticated/usage-logs/$section.tsx` | The category in the usage logs, and their filter by category |
+| `web/src/features/dashboard/index.tsx` | Spend by category on the dashboard |
+| `web/src/i18n/locales/*.json` | The pages' text in every language |
+| `web/package.json`, `web/bun.lock`, `THIRD-PARTY-LICENSES.md` | `react-colorful` (MIT), the colour picker of a category, as a direct dependency |
+
+## Public model catalog (2026-12)
+
+- **Catalog:** `GET /api/essera/catalog` lists the models a guest sees in the Model Square, once each, by name and kind only (no key, provider or price), for Essera's public website, whose page reads it from a sandboxed frame; any page may read it, without cookies, and browsers keep it five minutes.
+
+| File | Change |
+| --- | --- |
+| `controller/essera_catalog.go`, `essera_catalog_test.go` | The catalog |
+| `router/api-router.go`, `router/access_token_scope_test.go` | The anonymous `/api/essera/catalog` route |

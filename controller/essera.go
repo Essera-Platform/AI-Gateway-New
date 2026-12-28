@@ -6,7 +6,6 @@ package controller
 import (
 	"context"
 	"errors"
-	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -21,9 +20,11 @@ import (
 	"github.com/QuantumNous/new-api/essera/metering"
 	"github.com/QuantumNous/new-api/essera/policy"
 	"github.com/QuantumNous/new-api/essera/probes"
+	"github.com/QuantumNous/new-api/essera/records"
 	"github.com/QuantumNous/new-api/essera/settings"
 	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
@@ -225,6 +226,7 @@ func esseraModelsOfModality(models []string, modality string) []string {
 	for _, provider := range view.Providers() {
 		for _, model := range provider.Models {
 			of[model.Key] = model.Modality
+			of[snapshot.PublicName(model.Key)] = model.Modality
 		}
 	}
 	kept := []string{}
@@ -236,14 +238,20 @@ func esseraModelsOfModality(models []string, modality string) []string {
 	return kept
 }
 
-// esseraAvailableModels are the models relay lets a person call (policy.Available), sorted;
-// none while they are not active or for anyone who is not a person.
+// esseraAvailableModels are the models relay lets a person call (policy.Available) by their
+// public names (snapshot.PublicName), sorted; none while they are not active or for anyone who
+// is not a person.
 func esseraAvailableModels(userID int) []string {
 	models := []string{}
 	view := snapshot.Current()
 	if person, err := identity.ActivePerson(userID, view); err == nil {
 		if caller, failure := identity.Caller(view, person, nil); failure == nil {
-			models = slices.Sorted(maps.Keys(policy.Available(caller)))
+			for name := range policy.Available(caller) {
+				if snapshot.PublicName(name) == name {
+					models = append(models, name)
+				}
+			}
+			slices.Sort(models)
 		}
 	}
 	return models
@@ -271,16 +279,37 @@ func EsseraOpenAPI(c *gin.Context) {
 
 // addEsseraKey creates a person's key on a managed gateway. The key is in this answer and
 // nowhere else.
-func addEsseraKey(c *gin.Context, name string, expiredTime int64, params model.AuditFields) {
-	created, err := keys.Create(c.GetInt("id"), name, expiredTime, time.Now())
+func addEsseraKey(c *gin.Context, name, categoryID string, expiredTime int64, params model.AuditFields) {
+	created, err := keys.Create(c.Request.Context(), c.GetInt("id"), name, categoryID, expiredTime, time.Now())
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	params["id"], params["key_id"] = created.TokenID, created.KeyID
+	if created.CategoryID != nil {
+		params["category_id"] = *created.CategoryID
+	}
 	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)
 	setAuthNoStore(c)
 	common.ApiSuccess(c, created)
+}
+
+func setKeyCategories(tokens []*tokenResponse) {
+	ids := make([]int, 0, len(tokens))
+	for _, token := range tokens {
+		ids = append(ids, token.Id)
+	}
+	var rows []records.Key
+	if len(ids) == 0 || model.DB.Select("token_id, category_id").Where("token_id IN ? AND category_id IS NOT NULL", ids).Find(&rows).Error != nil {
+		return
+	}
+	categories := make(map[int]*string, len(rows))
+	for _, row := range rows {
+		categories[row.TokenID] = row.CategoryID
+	}
+	for _, token := range tokens {
+		token.CategoryID = categories[token.Id]
+	}
 }
 
 func init() {
@@ -337,13 +366,13 @@ func runEsseraModelProbe(ctx context.Context, channel *model.Channel, request pr
 
 // runEsseraChannelTest tests a provider's channel as the Essera service user: one minimal
 // request with the configured key, reporting success, latency and the provider's error.
-func runEsseraChannelTest(ctx context.Context, channel *model.Channel) bridge.TestResult {
+func runEsseraChannelTest(ctx context.Context, channel *model.Channel, testModel string) bridge.TestResult {
 	var user model.User
 	if err := model.DB.Select("id").Where("username = ?", bootstrap.ServiceUsername).First(&user).Error; err != nil {
 		return bridge.TestResult{Message: "The Gateway's service user is missing."}
 	}
 	started := time.Now()
-	result := testChannel(ctx, channel, user.Id, "", "", false)
+	result := testChannel(ctx, channel, user.Id, testModel, "", false)
 	latency := time.Since(started)
 	switch {
 	case result.localErr != nil:
@@ -353,4 +382,25 @@ func runEsseraChannelTest(ctx context.Context, channel *model.Channel) bridge.Te
 	}
 	go channel.UpdateResponseTime(latency.Milliseconds())
 	return bridge.TestResult{Succeeded: true, Latency: latency}
+}
+
+// esseraHidesProviderModels: a person on a managed gateway sees no provider's model list,
+// which names the provider and its model ids; operators keep new-api's.
+func esseraHidesProviderModels(c *gin.Context) bool {
+	if !settings.Managed() {
+		return false
+	}
+	person, err := identity.IsPerson(c.GetInt("id"))
+	return err != nil || person
+}
+
+// esseraListedModel is the model /v1/models lists for the caller under this id's public name
+// (snapshot.PublicName), so a Bedrock id finds its model as relay does.
+func esseraListedModel(c *gin.Context, id string) (dto.OpenAIModels, bool) {
+	id = snapshot.PublicName(id)
+	groups, err := getModelListGroups(c)
+	if err != nil || !slices.Contains(service.GetGroupsEnabledModels(groups.ownerGroups), id) {
+		return dto.OpenAIModels{}, false
+	}
+	return buildOpenAIModel(id, nil), true
 }

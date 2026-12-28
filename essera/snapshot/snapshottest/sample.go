@@ -125,3 +125,29 @@ func Sample() *snapshot.Snapshot {
 
 // View indexes Sample as version 7.
 func View() *snapshot.View { return snapshot.NewView(7, Sample()) }
+
+// BedrockClaudeKey is Bedrock's own key for Claude Sonnet in Sample once WithBedrockKeys
+// renamed it; people call it "claude-sonnet".
+const BedrockClaudeKey = "anthropic.claude-sonnet"
+
+// WithBedrockKeys gives Sample's Bedrock Claude Sonnet the key Bedrock itself names it by,
+// vendor first, wherever the snapshot names it.
+func WithBedrockKeys(s *snapshot.Snapshot) *snapshot.Snapshot {
+	for i := range s.Providers.Providers {
+		provider := &s.Providers.Providers[i]
+		for j := range provider.Models {
+			if provider.Key == "bedrock" && provider.Models[j].Key == "claude-sonnet" {
+				provider.Models[j].Key = BedrockClaudeKey
+			}
+		}
+	}
+	for i := range s.Accounts.Customers {
+		models := s.Accounts.Customers[i].Entitlements.Models
+		for j := range models {
+			if models[j] == "bedrock/claude-sonnet" {
+				models[j] = "bedrock/" + BedrockClaudeKey
+			}
+		}
+	}
+	return s
+}
