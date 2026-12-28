@@ -20,6 +20,7 @@ type WebAssets struct {
 
 func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.HandlerFunc) {
 	frontendFS := common.EmbedFolder(assets.BuildFS, "web/dist")
+	documentPolicy := middleware.EsseraDocumentPolicy(assets.IndexPage) // Modified by Essera, 2026-12
 	compress := gzip.Gzip(gzip.DefaultCompression)
 
 	router.NoRoute(
@@ -41,6 +42,7 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 				return
 			}
 			c.Header("Cache-Control", "no-cache")
+			documentPolicy(c)
 			c.Data(http.StatusOK, "text/html; charset=utf-8", assets.IndexPage)
 		},
 	)

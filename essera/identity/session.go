@@ -90,7 +90,8 @@ func Bind(sessionID string, userID int, sub, refreshToken string) error {
 	if err != nil {
 		return err
 	}
-	return model.DB.Save(&records.CognitoSession{SessionID: sessionID, UserID: userID, Sub: sub, RefreshToken: sealed, UpdatedAt: time.Now().UTC()}).Error
+	now := time.Now().UTC()
+	return model.DB.Save(&records.CognitoSession{SessionID: sessionID, UserID: userID, Sub: sub, RefreshToken: sealed, UpdatedAt: now, SignedInAt: &now}).Error
 }
 
 // refreshFallback are the answers of GetTokensFromRefreshToken from an app client without
@@ -194,19 +195,25 @@ func endSessions(ctx context.Context, userID int, reason string) error {
 	return ErrSessionEnded
 }
 
+func revoke(ctx context.Context, sessionID, refreshToken string) {
+	client, ok := signInClient()
+	if !ok {
+		return
+	}
+	err := client.call(ctx, "RevokeToken", map[string]any{"Token": refreshToken, "ClientId": client.ClientID, "ClientSecret": client.ClientSecret}, nil)
+	if err != nil {
+		common.SysError(common.LogText("essera: revoking the sign-in of session %s: %s", sessionID, err.Error()))
+	}
+}
+
 // SignOut revokes the Cognito refresh token of a Gateway session that ends, and drops it.
 func SignOut(ctx context.Context, sessionID string) {
 	var row records.CognitoSession
 	if err := model.DB.Where("session_id = ?", sessionID).First(&row).Error; err != nil {
 		return
 	}
-	if client, ok := signInClient(); ok {
-		if refreshToken, err := open(row.RefreshToken); err == nil {
-			err = client.call(ctx, "RevokeToken", map[string]any{"Token": refreshToken, "ClientId": client.ClientID, "ClientSecret": client.ClientSecret}, nil)
-			if err != nil {
-				common.SysError(common.LogText("essera: revoking the sign-in of session %s: %s", sessionID, err.Error()))
-			}
-		}
+	if refreshToken, err := open(row.RefreshToken); err == nil {
+		revoke(ctx, sessionID, refreshToken)
 	}
 	if err := model.DB.Where("session_id = ?", sessionID).Delete(&records.CognitoSession{}).Error; err != nil {
 		common.SysError(common.LogText("essera: dropping the sign-in of session %s: %s", sessionID, err.Error()))

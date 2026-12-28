@@ -186,6 +186,8 @@ type CognitoSession struct {
 	Sub          string `gorm:"type:varchar(64)"`
 	RefreshToken string `gorm:"type:text"`
 	UpdatedAt    time.Time
+	// SignedInAt is when the person last proved themselves, at sign-in or for a billing change.
+	SignedInAt *time.Time
 }
 
 func (CognitoSession) TableName() string { return "essera_cognito_sessions" }

@@ -495,6 +495,7 @@ var reservedRouteNamespaces = []string{
 	"/users",
 	"/wallet",
 	"/docs",             // Modified by Essera, 2026-11: the API Docs page
+	"/billing",          // Modified by Essera, 2026-12: the Billing page
 	"/spend-categories", // Modified by Essera, 2026-12: the Spend Categories page
 }
 

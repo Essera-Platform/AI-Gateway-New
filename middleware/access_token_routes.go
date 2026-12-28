@@ -61,6 +61,15 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/essera/categories":             accessTokenSessionRule,
 	"PATCH /api/essera/categories/:id":        accessTokenSessionRule,
 	"POST /api/essera/categories/:id/:action": accessTokenSessionRule,
+	"GET /api/essera/billing":                 accessTokenSessionRule,
+	"GET /api/essera/billing/entries":         accessTokenSessionRule,
+	"GET /api/essera/billing/webhook":         accessTokenSessionRule,
+	"PUT /api/essera/billing/webhook":         accessTokenSessionRule,
+	"DELETE /api/essera/billing/webhook":      accessTokenSessionRule,
+	"POST /api/essera/confirm":                accessTokenSessionRule,
+	"POST /api/essera/confirm/continue":       accessTokenSessionRule,
+
+	"POST /api/essera/billing/webhook/signing-key": accessTokenSessionRule,
 	// Modified by Essera, 2026-11: an admin reads the service status in the browser only.
 	"GET /api/essera/status":              accessTokenSessionRule,
 	"GET /api/essera/openapi.json":        accessTokenSessionRule, // Modified by Essera, 2026-11: the API Docs page
