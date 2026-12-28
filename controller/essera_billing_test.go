@@ -79,6 +79,17 @@ func TestOnlyTheCustomersAdminSeesItsFunds(t *testing.T) {
 	assert.Contains(t, console.lastCall(t).query, "page=2")
 }
 
+func TestAPageTheConsoleCannotServeSaysTheDataIsUnavailable(t *testing.T) {
+	console, users := consolePages(t)
+	admin := users[snapshottest.AdminSub]
+	for _, path := range []string{"", "/entries", "/webhook"} {
+		console.on("GET /internal/v1/billing"+path, http.StatusNotFound, `{"detail":"Not Found"}`)
+		answer, _ := billingCall(t, admin, "", http.MethodGet, "/api/essera/billing"+path, "")
+		assert.False(t, answer.Success, path)
+		assert.Contains(t, answer.raw, "Data is temporarily unavailable", path)
+	}
+}
+
 func TestABillingChangeNeedsAFreshProofOfIdentity(t *testing.T) {
 	console, users := consolePages(t)
 	console.on("PUT /internal/v1/funds-webhook", http.StatusOK, `{"url":"https://hooks.acme.example/","signing_key":"whsec_1"}`)

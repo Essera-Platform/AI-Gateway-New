@@ -641,3 +641,20 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | --- | --- |
 | `middleware/essera_rate_limit.go`, `_test.go` (new) | The two limits |
 | `router/api-router.go`, `router/essera_rate_limit_test.go` (new) | `/api/user/auth/refresh`, `/api/user/auth/logout`, and the people and category changes take them |
+
+## Billing page, confirmation of changes and the page policy (2026-12)
+
+- **Billing page:** a customer's admin sees the funds the Console keeps for them on the new Billing page: what is left, the share used, the warnings sent, how to top up with which reference, and what was paid in. No payment link and no card field is on it. When 80% or more is used, or nothing is paid yet, a banner on every page tells the admin.
+- **Low funds webhook:** the admin sets where their own system is told, renews its signing key (shown once) and removes it.
+- **Confirmation:** a change on this page needs a sign-in less than 15 minutes old. An older session is asked for a new emailed code, or the password where the gateway signs in with one, for the session's own person only.
+- **Page policy:** a managed gateway sends a strict Content-Security-Policy with its pages: scripts from the gateway only, no framing by other sites, connections to the gateway and to the Grafana Faro collector the pages already report errors to.
+
+| File | Change |
+| --- | --- |
+| `essera/consoleapi/billing.go`, `controller/essera_billing.go`, `_test.go` (new) | `/api/essera/billing`, its entries and webhook, and `/api/essera/confirm` |
+| `essera/identity/confirm.go` (new), `session.go`, `essera/records/records.go`, `controller/essera.go` | When a session was signed in, and its confirmation |
+| `middleware/essera_document_policy.go`, `_test.go` (new), `router/web-router.go` | The page policy |
+| `router/api-router.go`, `middleware/access_token_routes.go`, `pkg/jsplugin/routing.go` | The billing routes, browser sessions only; the page path reserved |
+| `web/src/features/essera/billing/`, `routes/_authenticated/billing/` (new), `hooks/use-sidebar-view.ts`, `components/layout/components/authenticated-layout.tsx` | The page, its menu entry and the banner |
+| `web/src/features/essera/no-eval.ts` (new), `web/src/main.tsx` | zod does not try to compile schemas, which the policy refuses |
+| `web/src/features/essera/components/sign-in-code-step.tsx`, `web/src/i18n/locales/*.json` | The button's own text; the page's text in every language |

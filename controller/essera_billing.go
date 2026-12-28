@@ -41,6 +41,16 @@ func writeBillingError(c *gin.Context, err error) {
 	common.ApiErrorStatus(c, refused.Status, common.NewMessage(message))
 }
 
+// writeBillingReadError answers for a page that only reads: whatever but the reader's own rights
+// stopped the Console is no fault of theirs, so the page says the data is unavailable.
+func writeBillingReadError(c *gin.Context, err error) {
+	var refused *consoleapi.Refused
+	if errors.As(err, &refused) && refused.Status != http.StatusForbidden {
+		err = consoleapi.ErrUnavailable
+	}
+	writeConsoleError(c, err)
+}
+
 // EsseraBilling is the customer's funds and how to top them up, for its admin.
 func EsseraBilling(c *gin.Context) {
 	admin, ok := esseraAdmin(c)
@@ -49,7 +59,7 @@ func EsseraBilling(c *gin.Context) {
 	}
 	billing, err := consoleapi.GetBilling(c.Request.Context(), admin.ID)
 	if err != nil {
-		writeBillingError(c, err)
+		writeBillingReadError(c, err)
 		return
 	}
 	common.ApiSuccess(c, billing)
@@ -63,7 +73,7 @@ func EsseraBillingEntries(c *gin.Context) {
 	paging := common.GetPageQuery(c)
 	entries, err := consoleapi.GetBillingEntries(c.Request.Context(), admin.ID, paging.GetPage(), paging.GetPageSize())
 	if err != nil {
-		writeBillingError(c, err)
+		writeBillingReadError(c, err)
 		return
 	}
 	paging.SetTotal(entries.Total)
@@ -78,7 +88,7 @@ func EsseraFundsWebhook(c *gin.Context) {
 	}
 	webhook, err := consoleapi.GetFundsWebhook(c.Request.Context(), admin.ID)
 	if err != nil {
-		writeBillingError(c, err)
+		writeBillingReadError(c, err)
 		return
 	}
 	common.ApiSuccess(c, webhook)
