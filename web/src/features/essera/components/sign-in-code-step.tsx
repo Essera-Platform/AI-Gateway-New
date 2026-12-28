@@ -36,6 +36,7 @@ type SignInCodeStepProps = {
   expiredByServer: boolean
   canResend: boolean
   isLoading: boolean
+  submitLabel?: string
   onSubmit: (values: CodeValues) => Promise<void>
   onResend: () => void
 }
@@ -127,7 +128,7 @@ export function SignInCodeStep(props: SignInCodeStepProps) {
         <SignInSubmitButton
           isLoading={props.isLoading || submitting}
           disabled={expired}
-          label={t('Verify and sign in')}
+          label={props.submitLabel ?? t('Verify and sign in')}
         />
         <div className='flex flex-wrap items-center justify-between gap-2 text-[13px]'>
           {expired ? (

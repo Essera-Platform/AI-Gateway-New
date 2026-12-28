@@ -57,6 +57,23 @@ info:
     - **Monthly limits** on requests, tokens and spend are set by Essera for your account, and may be set for each
       user and key as well. A request past a limit is refused with 429 `essera_quota_exceeded` until the next month
       of your billing cycle starts.
+    - A **prepaid** account spends from the funds it paid in, whatever the month. Once they are used up, requests are
+      refused with 402 `essera_funds_exhausted` until a new payment arrives; retrying does not help. Requests already
+      running finish, and your API keys stay valid.
+    - The response header `X-Essera-Limit-Remaining` says what was left before the request, in your account's currency:
+      with a key of the account's owner, of the account's funds or monthly spend limit, whichever is less; for a request
+      made for an end user, of that end user's own spend limit. It is absent when nothing limits the spend.
+    - Before a request is sent, the most it can cost is held against your spend limit or funds: its prompt, plus the
+      output it asks the model for (`max_tokens`, `max_completion_tokens` or `max_output_tokens`; when you set none,
+      the most the model writes in one answer). Reasoning settings that need more output than you set are held for
+      what they need. A prompt with a document, audio or video, or with an image in a request that does not stream, is
+      held for the model's whole context window. When the request ends, the hold is replaced by what it came to. A
+      request whose hold does not fit is refused with 429, or 402 when it is the funds, and the message says which value of your output field would
+      fit. Set it on your requests to keep holds small.
+    - Every kind of request is held the same way: an embeddings request for its inputs; a rerank for the search
+      units of its documents; an image edit for its images; a video or audio embedding task for the seconds up to
+      `end_sec`, or four hours when you set none, until the task ends; a Realtime session a stretch at a time,
+      and it ends with an `error` event once another stretch cannot be covered.
     - A request is counted when the Gateway takes it, and given back if it reaches no model. Its tokens are counted
       when it ends. Cached prompt tokens, read or written, count as prompt tokens.
     - **Prices** per model are on the **Model Square**. Your **Usage Logs** and **Dashboard** show every request, its
@@ -77,6 +94,7 @@ info:
     | 400 | (type `invalid_request_error`) | Nova 2 at high reasoning effort does not accept `max_tokens`: remove `max_tokens` or use medium reasoning effort. |
     | 400 | (type `invalid_request_error`) | More than 20 images or 5 documents in one request, an image over 3.75 MB or a document over 4.5 MB. |
     | 401 | `essera_unauthenticated` | The API key is missing, not valid, expired or deleted, or its owner is no longer active. |
+    | 402 | `essera_funds_exhausted` | Your account is prepaid and its funds are used up, or do not cover the most the request can cost; top up to continue. |
     | 403 | (none) | `This token has no access to model …`: your account may not use this model. |
     | 403 | `essera_account_inactive` | Your account, its partner account or the end user is suspended or closed. |
     | 403 | `essera_country_denied` | Requests from your country are not served for this account. |
@@ -400,6 +418,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/TooLarge"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -519,6 +539,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/TooLarge"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -630,6 +652,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/TooLarge"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -719,6 +743,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/TooLarge"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -798,6 +824,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/TooLarge"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -922,6 +950,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -974,6 +1004,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/TooLarge"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -1122,6 +1154,20 @@ components:
               message: "request body too large (request id: 20261120093015123456789abcdef)"
               type: new_api_error
               code: read_request_body_failed
+    PaymentRequired:
+      description: The account is prepaid and its funds are used up, or do not cover the most the request can cost.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            funds:
+              summary: Prepaid funds used up
+              value:
+                error:
+                  message: "This account's prepaid funds are used up. Top up to continue. (request id: 20261120093015123456789abcdef)"
+                  type: new_api_error
+                  code: essera_funds_exhausted
     TooManyRequests:
       description: A monthly limit of the account is reached, or the model's rate per minute.
       content:

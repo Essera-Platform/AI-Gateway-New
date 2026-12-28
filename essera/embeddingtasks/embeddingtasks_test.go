@@ -45,7 +45,7 @@ func submit(t *testing.T, taskID, modality string) {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodPost, aws.EmbeddingTaskPath, nil)
 	c.Set(usage.ContextKey, caller(t, "user-1"))
-	require.Nil(t, usage.Reserve(c))
+	require.Nil(t, usage.Reserve(c, nil))
 	c.Set(common.RequestIdKey, "req-"+taskID)
 	info := &relaycommon.RelayInfo{StartTime: time.Now(), OriginModelName: marengo, RelayMode: relayconstant.RelayModeEmbeddings,
 		ChannelMeta: &relaycommon.ChannelMeta{ChannelId: channel.Id}}

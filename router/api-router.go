@@ -80,6 +80,18 @@ func SetApiRouter(router *gin.Engine) {
 		esseraCategories.PATCH("/:id", middleware.EsseraChangeRateLimit(), controller.EsseraChangeCategory)
 		esseraCategories.POST("/:id/:action", middleware.EsseraChangeRateLimit(), controller.EsseraArchiveCategory)
 
+		// Modified by Essera, 2026-12: a customer's funds and their webhook, kept by the Console, and
+		// the proof of identity a change to them needs.
+		esseraBilling := apiRouter.Group("/essera/billing", middleware.UserAuth(), middleware.DisableCache())
+		esseraBilling.GET("", controller.EsseraBilling)
+		esseraBilling.GET("/entries", controller.EsseraBillingEntries)
+		esseraBilling.GET("/webhook", controller.EsseraFundsWebhook)
+		esseraBilling.PUT("/webhook", middleware.EsseraChangeRateLimit(), controller.EsseraSetFundsWebhook)
+		esseraBilling.POST("/webhook/signing-key", middleware.EsseraChangeRateLimit(), controller.EsseraRenewFundsWebhookKey)
+		esseraBilling.DELETE("/webhook", middleware.EsseraChangeRateLimit(), controller.EsseraRemoveFundsWebhook)
+		apiRouter.POST("/essera/confirm", middleware.UserAuth(), middleware.EsseraChangeRateLimit(), middleware.DisableCache(), controller.EsseraConfirm)
+		apiRouter.POST("/essera/confirm/continue", middleware.UserAuth(), middleware.EsseraChangeRateLimit(), middleware.DisableCache(), controller.EsseraConfirmContinue)
+
 		apiRouter.GET("/essera/status", middleware.UserAuth(), middleware.DisableCache(), controller.EsseraStatus)
 		// Modified by Essera, 2026-11: the customer API's OpenAPI document, for the signed-in API Docs page.
 		apiRouter.GET("/essera/openapi.json", middleware.UserAuth(), controller.EsseraOpenAPI)

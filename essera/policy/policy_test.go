@@ -1,6 +1,7 @@
 package policy_test
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -11,6 +12,8 @@ import (
 	"github.com/QuantumNous/new-api/essera/records/recordstest"
 	"github.com/QuantumNous/new-api/essera/snapshot"
 	"github.com/QuantumNous/new-api/essera/snapshot/snapshottest"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -116,7 +119,7 @@ func TestMonthlyLimitsCountEachLevel(t *testing.T) {
 		require.Nil(t, denial)
 		_, err := limits.Reserve(request.Subjects, request.Month, now)
 		require.NoError(t, err)
-		require.NoError(t, limits.Add(request.Subjects, request.Month, now, 100))
+		require.NoError(t, limits.Count(model.DB, request.Subjects, request.Month, now, 100, "", decimal.Zero))
 	}
 	_, denial := policy.Evaluate(caller(s, snapshottest.AdminKeyID), "user-1", "US", now)
 	require.NotNil(t, denial, "the end user's two requests are used up")
@@ -149,6 +152,47 @@ func TestAScheduledWindowThatHasBegunIsMaintenance(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, denial.Status)
 	assert.Equal(t, "essera_maintenance", denial.Code)
 	assert.NotEmpty(t, denial.Headers["Retry-After"], "until the window ends")
+}
+
+func TestAPrepaidAccountIsServedWhileItsWalletHasMoney(t *testing.T) {
+	useDatabase(t)
+	t.Setenv("ESSERA_ENVIRONMENT", "test")
+	s := snapshottest.Sample()
+	s.Accounts.Customers[0].Prepaid = true
+	s.Accounts.Customers[0].Entitlements.MonthlySpendLimit = nil
+	publish := func(second int, spent string) {
+		t.Helper()
+		require.NoError(t, limits.ApplyTotals(fmt.Appendf(nil, `{"environment": "test", "month": "2026-11", "timezone": "UTC",
+			"as_of": "2026-11-13T12:00:%02[1]dZ", "read_at": "2026-11-13T12:00:%02[1]dZ", "subjects": [
+			{"scope": "customer", "id": %[2]q, "requests": 2, "tokens": 200, "spend": {},
+			 "wallet": {"currency": "USD", "credited": "20", "spent": %[3]q, "overdraft": "0"}}]}`, second, snapshottest.CustomerID, spent)))
+	}
+
+	_, denial := policy.Evaluate(caller(s, snapshottest.AdminKeyID), "", "US", now)
+	require.NotNil(t, denial, "nothing says it has money yet")
+	assert.Equal(t, http.StatusServiceUnavailable, denial.Status)
+	assert.Equal(t, "essera_unavailable", denial.Code)
+	_, denial = policy.Evaluate(caller(s, snapshottest.DirectKeyID), "", "US", now)
+	assert.Nil(t, denial, "an account that is not prepaid needs no wallet")
+
+	publish(1, "7.655")
+	request, denial := policy.Evaluate(caller(s, snapshottest.AdminKeyID), "", "US", now)
+	require.Nil(t, denial)
+	assert.Equal(t, "12.34", request.Headers[policy.RemainingHeader], "the owner's key is told the wallet's, never more")
+	for _, endUser := range []string{"user-1", "someone-else"} {
+		request, denial = policy.Evaluate(caller(s, snapshottest.AdminKeyID), endUser, "US", now)
+		require.Nil(t, denial)
+		assert.NotContains(t, request.Headers, policy.RemainingHeader, "an end user is not told the customer's balance")
+	}
+	request, denial = policy.Evaluate(caller(s, snapshottest.AdminKeyID), "", "US", now.AddDate(0, 1, 0))
+	require.Nil(t, denial, "a new month changes nothing")
+	assert.Equal(t, "12.34", request.Headers[policy.RemainingHeader])
+
+	publish(2, "20")
+	_, denial = policy.Evaluate(caller(s, snapshottest.AdminKeyID), "", "US", now)
+	require.NotNil(t, denial)
+	assert.Equal(t, http.StatusPaymentRequired, denial.Status)
+	assert.Equal(t, "essera_funds_exhausted", denial.Code)
 }
 
 func TestAModelIsAllowedByItsPublicNameOnEveryProviderThatServesIt(t *testing.T) {

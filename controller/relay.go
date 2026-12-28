@@ -208,7 +208,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	relayInfo.LastError = nil
 
 	// Modified by Essera, 2026-11: a Console customer's request counts against its quotas.
-	if quotaErr := usage.Reserve(c); quotaErr != nil {
+	if quotaErr := usage.Reserve(c, relayInfo); quotaErr != nil {
 		newAPIError = quotaErr
 		return
 	}

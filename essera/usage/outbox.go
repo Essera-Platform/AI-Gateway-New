@@ -7,9 +7,11 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/essera/awsx"
+	"github.com/QuantumNous/new-api/essera/limits"
 	"github.com/QuantumNous/new-api/essera/records"
 	"github.com/QuantumNous/new-api/essera/settings"
 	"github.com/QuantumNous/new-api/model"
+	"gorm.io/gorm"
 )
 
 // Send delivers queued events to the usage queue until ctx ends. Delivery is at least once:
@@ -63,17 +65,26 @@ func sendPending(ctx context.Context, queueURL string) error {
 			refused[id] = true
 		}
 		var sent []int64
+		var sentEvents []string
 		for _, row := range batch {
 			if refused[strconv.FormatInt(row.ID, 10)] {
 				model.DB.Model(&row).Update("attempts", row.Attempts+1)
 				continue
 			}
-			sent = append(sent, row.ID)
+			sent, sentEvents = append(sent, row.ID), append(sentEvents, row.EventID)
 		}
-		if len(sent) > 0 {
-			if err := model.DB.Where("id IN ?", sent).Delete(&records.OutboxEvent{}).Error; err != nil {
+		if len(sent) == 0 {
+			continue
+		}
+		// The send time lets the Console's totals cover the events' estimates (limits.SentMargin).
+		err = model.DB.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Where("id IN ?", sent).Delete(&records.OutboxEvent{}).Error; err != nil {
 				return err
 			}
+			return limits.Sent(tx, sentEvents, time.Now())
+		})
+		if err != nil {
+			return err
 		}
 	}
 	return nil

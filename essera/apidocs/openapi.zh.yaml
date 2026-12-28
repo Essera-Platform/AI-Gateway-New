@@ -58,6 +58,23 @@
     - **Monthly limits** on requests, tokens and spend are set by Essera for your account, and may be set for each
       user and key as well. A request past a limit is refused with 429 `essera_quota_exceeded` until the next month
       of your billing cycle starts.
+    - A **prepaid** account spends from the funds it paid in, whatever the month. Once they are used up, requests are
+      refused with 402 `essera_funds_exhausted` until a new payment arrives; retrying does not help. Requests already
+      running finish, and your API keys stay valid.
+    - The response header `X-Essera-Limit-Remaining` says what was left before the request, in your account's currency:
+      with a key of the account's owner, of the account's funds or monthly spend limit, whichever is less; for a request
+      made for an end user, of that end user's own spend limit. It is absent when nothing limits the spend.
+    - Before a request is sent, the most it can cost is held against your spend limit or funds: its prompt, plus the
+      output it asks the model for (`max_tokens`, `max_completion_tokens` or `max_output_tokens`; when you set none,
+      the most the model writes in one answer). Reasoning settings that need more output than you set are held for
+      what they need. A prompt with a document, audio or video, or with an image in a request that does not stream, is
+      held for the model's whole context window. When the request ends, the hold is replaced by what it came to. A
+      request whose hold does not fit is refused with 429, or 402 when it is the funds, and the message says which value of your output field would
+      fit. Set it on your requests to keep holds small.
+    - Every kind of request is held the same way: an embeddings request for its inputs; a rerank for the search
+      units of its documents; an image edit for its images; a video or audio embedding task for the seconds up to
+      `end_sec`, or four hours when you set none, until the task ends; a Realtime session a stretch at a time,
+      and it ends with an `error` event once another stretch cannot be covered.
     - A request is counted when the Gateway takes it, and given back if it reaches no model. Its tokens are counted
       when it ends. Cached prompt tokens, read or written, count as prompt tokens.
     - **Prices** per model are on the **Model Square**. Your **Usage Logs** and **Dashboard** show every request, its
@@ -78,6 +95,7 @@
     | 400 | (type `invalid_request_error`) | Nova 2 at high reasoning effort does not accept `max_tokens`: remove `max_tokens` or use medium reasoning effort. |
     | 400 | (type `invalid_request_error`) | More than 20 images or 5 documents in one request, an image over 3.75 MB or a document over 4.5 MB. |
     | 401 | `essera_unauthenticated` | The API key is missing, not valid, expired or deleted, or its owner is no longer active. |
+    | 402 | `essera_funds_exhausted` | Your account is prepaid and its funds are used up, or do not cover the most the request can cost; top up to continue. |
     | 403 | (none) | `This token has no access to model …`: your account may not use this model. |
     | 403 | `essera_account_inactive` | Your account, its partner account or the end user is suspended or closed. |
     | 403 | `essera_country_denied` | Requests from your country are not served for this account. |
@@ -239,6 +257,18 @@
 
     - 请求数、Token 数和花费的**月度限额**由 Essera 为您的账户设置，也可以为每个用户和密钥单独设置。
       超出限额的请求会被拒绝并返回 429 `essera_quota_exceeded`，直到您计费周期的下个月开始。
+    - **预付费**账户从其已支付的资金中扣费，与月份无关。资金用完后，请求会被拒绝并返回 402
+      `essera_funds_exhausted`，直到新的付款到账；重试没有作用。已在运行的请求会正常完成，您的 API 密钥仍然有效。
+    - 响应头 `X-Essera-Limit-Remaining` 以您账户的货币说明该请求之前的剩余额度：使用账户所有者的密钥时，为账户资金与月度花费限额中较小的一项；
+      为最终用户发出的请求，则为该最终用户自己的花费限额。没有花费限制时不返回此响应头。
+    - 请求发送前，网关会按其可能产生的最高费用在您的花费限额或资金中预留额度：提示部分，加上请求向模型要求的输出
+      （`max_tokens`、`max_completion_tokens` 或 `max_output_tokens`；未设置时按模型单次回答的最长长度计算）。
+      推理设置所需的输出多于您设置的值时，按其所需预留。带有文档、音频或视频的提示，以及非流式请求中带有图像的提示，按模型的完整上下文窗口预留。
+      请求结束后，预留额度会被实际费用取代。预留额度放不下的请求会被拒绝并返回 429（资金不足时为 402），错误消息会说明您的输出字段设为多少可以放下。
+      请在请求中设置该字段，以减小预留额度。
+    - 各类请求都以同样的方式预留额度：嵌入请求按其输入预留；重排序按其文档的搜索单元预留；图像编辑按图像数量预留；
+      视频或音频嵌入任务按 `end_sec` 之前的秒数预留（未设置时按四小时），直到任务结束；Realtime 会话按时段逐段预留，
+      当无法再预留下一段时，会话会以 `error` 事件结束。
     - 请求在网关接收时计数；如果它没有到达任何模型，则会退还该次计数。Token 在请求结束时计数。
       缓存的提示 Token，无论是读取还是写入，都计为提示 Token。
     - 每个模型的**价格**见 **模型广场**。您的 **使用日志** 和 **仪表盘** 会显示每个请求及其 Token 数和费用，
@@ -258,6 +288,7 @@
     | 400 | （type 为 `invalid_request_error`） | 高推理强度下的 Nova 2 不接受 `max_tokens`：请删除 `max_tokens` 或改用中等推理强度。 |
     | 400 | （type 为 `invalid_request_error`） | 单个请求中超过 20 张图像或 5 个文档，或图像超过 3.75 MB、文档超过 4.5 MB。 |
     | 401 | `essera_unauthenticated` | API 密钥缺失、无效、已过期或已删除，或其所有者已不再处于活跃状态。 |
+    | 402 | `essera_funds_exhausted` | 您的账户为预付费账户，资金已用完，或不足以覆盖该请求可能产生的最高费用；请充值后继续使用。 |
     | 403 | （无） | `This token has no access to model …`：您的账户无权使用该模型。 |
     | 403 | `essera_account_inactive` | 您的账户、其合作伙伴账户或最终用户已被暂停或关闭。 |
     | 403 | `essera_country_denied` | 该账户不为您所在的国家/地区提供服务。 |
@@ -517,6 +548,10 @@
   zh: "无法判断的国家/地区"
 - en: "The request body is larger than the Gateway accepts."
   zh: "请求体超出网关接受的大小。"
+- en: "The account is prepaid and its funds are used up, or do not cover the most the request can cost."
+  zh: "该账户为预付费账户，资金已用完，或不足以覆盖该请求可能产生的最高费用。"
+- en: "Prepaid funds used up"
+  zh: "预付费资金已用完"
 - en: "A monthly limit of the account is reached, or the model's rate per minute."
   zh: "已达到账户的某项月度限额，或模型的每分钟速率限制。"
 - en: "A monthly limit"

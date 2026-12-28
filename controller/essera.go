@@ -74,17 +74,7 @@ func writeEsseraSignIn(c *gin.Context, outcome *identity.Outcome, err error) {
 	setAuthNoStore(c)
 	if err != nil {
 		setEsseraSignInCookie(c, "", -1)
-		status := http.StatusUnauthorized
-		switch {
-		case errors.Is(err, identity.ErrThrottled):
-			status = http.StatusTooManyRequests
-		case errors.Is(err, identity.ErrUnavailable):
-			status = http.StatusServiceUnavailable
-		case errors.Is(err, identity.ErrStepExpired):
-		case !errors.Is(err, identity.ErrSignInFailed):
-			common.SysError(common.LogText("essera: sign-in: %s", err.Error()))
-			status, err = http.StatusServiceUnavailable, identity.ErrUnavailable
-		}
+		status, err := esseraSignInRefusal(err)
 		c.JSON(status, gin.H{"success": false, "message": err.Error()})
 		return
 	}
@@ -117,11 +107,29 @@ func writeEsseraSignIn(c *gin.Context, outcome *identity.Outcome, err error) {
 	writeLoginResponse(c, currentUser, bundle)
 }
 
+// esseraSignInRefusal is the status and the sentence a failed sign-in step is answered with.
+func esseraSignInRefusal(err error) (int, error) {
+	switch {
+	case errors.Is(err, identity.ErrThrottled):
+		return http.StatusTooManyRequests, err
+	case errors.Is(err, identity.ErrUnavailable):
+		return http.StatusServiceUnavailable, err
+	case errors.Is(err, identity.ErrStepExpired), errors.Is(err, identity.ErrSignInFailed):
+		return http.StatusUnauthorized, err
+	}
+	common.SysError(common.LogText("essera: sign-in: %s", err.Error()))
+	return http.StatusServiceUnavailable, identity.ErrUnavailable
+}
+
 func setEsseraSignInCookie(c *gin.Context, value string, maxAge int) {
+	setEsseraStepCookie(c, esseraSignInCookie, "/api/essera/sign-in", value, maxAge)
+}
+
+func setEsseraStepCookie(c *gin.Context, name, path, value string, maxAge int) {
 	http.SetCookie(c.Writer, &http.Cookie{
-		Name:     esseraSignInCookie,
+		Name:     name,
 		Value:    value,
-		Path:     "/api/essera/sign-in",
+		Path:     path,
 		MaxAge:   maxAge,
 		HttpOnly: true,
 		Secure:   common.SessionCookieSecure,

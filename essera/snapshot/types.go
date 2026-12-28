@@ -115,6 +115,11 @@ type ProviderModel struct {
 	DisplayName string `json:"display_name"`
 	Modality    string `json:"modality"`
 	Status      string `json:"status"`
+	// MaxOutputTokens is the most output one answer of the model can have with this provider,
+	// and ContextWindow the most prompt it reads, in tokens; absent from snapshots of an older
+	// Console, and then the Gateway holds its defaults (essera/usage).
+	MaxOutputTokens *int64 `json:"max_output_tokens,omitempty"`
+	ContextWindow   *int64 `json:"context_window,omitempty"`
 }
 
 type AccountsCatalog struct {
@@ -152,6 +157,9 @@ type Organization struct {
 	PartnerID    *string      `json:"partner_id"`
 	Status       string       `json:"status"`
 	Entitlements Entitlements `json:"entitlements"`
+	// Prepaid: it spends from its wallet (usage.totals) and is served only while money is left
+	// there, besides its monthly limits.
+	Prepaid bool `json:"prepaid"`
 }
 
 type EndUser struct {
@@ -190,6 +198,15 @@ type Entitlements struct {
 
 type RatesCatalog struct {
 	Rates []Rate `json:"rates"`
+	// LongContext names the models whose prompt over a number of tokens is billed in the
+	// long-context units; absent from snapshots of an older Console.
+	LongContext []LongContext `json:"long_context"`
+}
+
+type LongContext struct {
+	ProviderKey string `json:"provider_key"`
+	ModelKey    string `json:"model_key"`
+	Above       int64  `json:"above"`
 }
 
 type Rate struct {

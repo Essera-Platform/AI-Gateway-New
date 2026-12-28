@@ -1,3 +1,5 @@
+// Modified by Essera, 2026-12: the final body of every attempt passes the spend hold
+// (essera/usage.Sending) once the request plugins let it through.
 package requestplugin
 
 import (
@@ -15,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
+	esserausage "github.com/QuantumNous/new-api/essera/usage"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -382,14 +385,17 @@ func Outbound(c *gin.Context, info *relaycommon.RelayInfo, body []byte) ([]byte,
 func Egress(c *gin.Context, info *relaycommon.RelayInfo, body []byte) *types.NewAPIError {
 	plan := planOf(c)
 	if plan == nil {
-		return nil
+		return esserausage.Sending(c, info, body)
 	}
 	call := attemptCall(c, info)
 	call.Stage, call.Body, call.Headers = StageEgress, body, info.RequestPluginHeaders
 	outcome := plan.Run(c.Request.Context(), call)
 	info.RequestPluginSteps = append(info.RequestPluginSteps, auditSteps(outcome)...)
 	info.RequestPluginRecord = append(info.RequestPluginRecord, outcome.Record...)
-	return settle(c, outcome)
+	if apiErr := settle(c, outcome); apiErr != nil {
+		return apiErr
+	}
+	return esserausage.Sending(c, info, body)
 }
 
 // PassThrough runs the attempt stages of a channel attempt whose upstream
@@ -398,9 +404,13 @@ func Egress(c *gin.Context, info *relaycommon.RelayInfo, body []byte) *types.New
 // outbound instance in scope is recorded as unchecked and does not run;
 // egress checks the stored body when it is JSON.
 func PassThrough(c *gin.Context, info *relaycommon.RelayInfo, storage common.BodyStorage) *types.NewAPIError {
+	var stored []byte
+	if storage != nil {
+		stored, _ = storage.Bytes()
+	}
 	plan := planOf(c)
 	if plan == nil {
-		return nil
+		return esserausage.Sending(c, info, stored)
 	}
 	call := attemptCall(c, info)
 	for _, attempt := range attemptStages {
@@ -417,7 +427,7 @@ func PassThrough(c *gin.Context, info *relaycommon.RelayInfo, storage common.Bod
 			return apiErr
 		}
 	}
-	return nil
+	return esserausage.Sending(c, info, stored)
 }
 
 func attemptCall(c *gin.Context, info *relaycommon.RelayInfo) Call {

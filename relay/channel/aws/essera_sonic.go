@@ -242,6 +242,7 @@ type sonicSettling struct {
 }
 
 type sonicSession struct {
+	c      *gin.Context
 	info   *relaycommon.RelayInfo
 	client *websocket.Conn
 	open   sonicOpener
@@ -280,6 +281,7 @@ type sonicSession struct {
 func newSonicSession(c *gin.Context, info *relaycommon.RelayInfo, open sonicOpener) *sonicSession {
 	ctx, cancel := context.WithCancel(c.Request.Context())
 	return &sonicSession{
+		c:        c,
 		info:     info,
 		client:   info.ClientWs,
 		open:     open,
@@ -760,7 +762,7 @@ func (s *sonicSession) readUpstream() {
 	s.endTurn("incomplete")
 	s.answerDone()
 	s.stateMu.Unlock()
-	if err := s.upstream.Err(); err != nil && s.ctx.Err() == nil {
+	if err := s.upstream.Err(); err != nil && s.ctx.Err() == nil && s.upstreamErr == nil {
 		s.upstreamErr = s.upstreamFailure(err)
 		_ = s.client.SetReadDeadline(time.Now())
 	}
@@ -772,6 +774,13 @@ func (s *sonicSession) upstreamEvent(event sonicOutputEvent) {
 	case e.UsageEvent != nil:
 		s.totals.raise(e.UsageEvent.Details.Total)
 		s.answerDone()
+		// The session holds its cost a stretch at a time; once the account's spend limit or
+		// funds cannot cover another, it ends as it does when Bedrock fails.
+		if apiErr := usage.Progress(s.c, s.info, s.totals.units()); apiErr != nil && s.upstreamErr == nil {
+			s.emitError("", string(apiErr.GetErrorCode()), apiErr.Error())
+			s.upstreamErr = apiErr
+			_ = s.client.SetReadDeadline(time.Now())
+		}
 	case e.ContentStart != nil:
 		var fields struct {
 			GenerationStage string `json:"generationStage"`

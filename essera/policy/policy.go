@@ -9,10 +9,12 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/essera/auth"
 	"github.com/QuantumNous/new-api/essera/configsync"
 	"github.com/QuantumNous/new-api/essera/limits"
 	"github.com/QuantumNous/new-api/essera/snapshot"
+	"github.com/shopspring/decimal"
 )
 
 // Denial is why a request is refused before it reaches a provider.
@@ -39,6 +41,9 @@ type Request struct {
 	Headers       map[string]string
 	Reserved      bool      // counted against the request quotas, once it went to relay
 	ReservedAt    time.Time // when, so an unserved request gives back that count
+	Held          bool      // the most it can cost is held against the spend limits
+	HeldAmount    decimal.Decimal
+	StopKeeping   func() // stops renewing the hold; nil when nothing renews it
 }
 
 // Evaluate applies the policy to an authenticated caller.
@@ -60,14 +65,46 @@ func Evaluate(caller *auth.Caller, endUserID, country string, now time.Time) (*R
 	request.Month = limits.Month(view, now)
 	request.Subjects = subjects(caller, request.EndUser)
 	exceeded, err := limits.Exceeded(request.Subjects, request.Month, request.Currency)
+	if err == nil && exceeded == "" {
+		err = tellRemaining(request, now)
+	}
 	if err != nil {
+		common.SysError(common.LogText("essera: limits of %s: %s", caller.CredentialRef, err.Error()))
 		return nil, &Denial{Status: http.StatusServiceUnavailable, Code: "essera_unavailable", Reason: "unavailable", Message: "The gateway cannot check this account's limits right now."}
 	}
 	if exceeded != "" {
-		return nil, &Denial{Status: http.StatusTooManyRequests, Code: "essera_quota_exceeded", Reason: "quota", Message: "This account has reached its monthly " + exceeded + " limit."}
+		status, code, message := limits.Refusal(exceeded)
+		return nil, &Denial{Status: status, Code: code, Reason: "quota", Message: message}
 	}
 	request.AllowedModels = allowedModels(view, effective)
 	return request, nil
+}
+
+// RemainingHeader tells the caller what is left of its own spend limit or wallet, in the
+// account's currency, before the request is counted.
+const RemainingHeader = "X-Essera-Limit-Remaining"
+
+// tellRemaining sets RemainingHeader: for a request made for an end user the end user's own
+// limit, for a key of the customer's owner the customer's. No one is told of a balance above
+// their own: an end user never of the customer's, a customer never of its partner's.
+func tellRemaining(request *Request, now time.Time) error {
+	scope := "customer"
+	if request.EndUserID != "" {
+		scope = "end_user"
+	} else if person := request.Caller.Person; person == nil || person.Role != snapshot.RoleAdmin {
+		return nil
+	}
+	for _, subject := range request.Subjects {
+		if subject.Scope != scope {
+			continue
+		}
+		remaining, limited, err := limits.Remaining(subject, request.Month, request.Currency, now)
+		if err != nil || !limited {
+			return err
+		}
+		request.Headers[RemainingHeader] = remaining.RoundFloor(2).StringFixed(2)
+	}
+	return nil
 }
 
 func maintenance(section snapshot.GatewaySection, now time.Time, request *Request) *Denial {
@@ -121,9 +158,9 @@ func statuses(caller *auth.Caller, endUserID string, request *Request) *Denial {
 func subjects(caller *auth.Caller, endUser *snapshot.EndUser) []limits.Subject {
 	var all []limits.Subject
 	if caller.Partner != nil {
-		all = append(all, limits.Subject{Scope: "partner", ID: caller.Partner.ID, Limits: caller.Partner.Entitlements})
+		all = append(all, limits.Subject{Scope: "partner", ID: caller.Partner.ID, Limits: caller.Partner.Entitlements, Prepaid: caller.Partner.Prepaid})
 	}
-	all = append(all, limits.Subject{Scope: "customer", ID: caller.Customer.ID, Limits: caller.Customer.Entitlements})
+	all = append(all, limits.Subject{Scope: "customer", ID: caller.Customer.ID, Limits: caller.Customer.Entitlements, Prepaid: caller.Customer.Prepaid})
 	if caller.Credential != nil {
 		all = append(all, limits.Subject{Scope: "credential", ID: caller.CredentialRef, Limits: caller.Credential.Limits})
 	}

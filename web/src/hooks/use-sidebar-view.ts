@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useLocation } from '@tanstack/react-router'
-import { Tags } from 'lucide-react'
+import { Tags, Wallet } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -74,7 +74,7 @@ export function useSidebarView(): ResolvedSidebarView {
         return items.length === group.items.length ? group : { ...group, items }
       })
     // Modified by Essera, 2026-11: an admin sees their customer's people and (2026-12) spend
-    // categories, and nothing else of the admin section.
+    // categories and billing, and nothing else of the admin section.
     const adminGroup = rootSidebarData.navGroups.find(
       (group) => group.id === 'admin'
     )
@@ -85,7 +85,15 @@ export function useSidebarView(): ResolvedSidebarView {
       url: '/spend-categories' as const,
       icon: Tags,
     }
-    return [...groups, { ...adminGroup, items: [...people, categories] }]
+    const billing = {
+      title: t('Billing'),
+      url: '/billing' as const,
+      icon: Wallet,
+    }
+    return [
+      ...groups,
+      { ...adminGroup, items: [...people, categories, billing] },
+    ]
   }, [configFilteredRoot, rootSidebarData.navGroups, esseraAdmin, userRole, t])
 
   const view = resolveSidebarView(pathname)
