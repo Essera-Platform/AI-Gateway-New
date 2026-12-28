@@ -66,19 +66,19 @@ func SetApiRouter(router *gin.Engine) {
 		// Modified by Essera, 2026-11: an admin's people, kept by the Console.
 		esseraPeople := apiRouter.Group("/essera/people", middleware.UserAuth(), middleware.DisableCache())
 		esseraPeople.GET("", controller.EsseraPeople)
-		esseraPeople.POST("", middleware.CriticalRateLimit(), controller.EsseraAddPerson)
-		esseraPeople.POST("/:id/:action", middleware.CriticalRateLimit(), controller.EsseraChangePerson)
-		esseraPeople.DELETE("/:id", middleware.CriticalRateLimit(), controller.EsseraChangePerson)
+		esseraPeople.POST("", middleware.EsseraChangeRateLimit(), controller.EsseraAddPerson)
+		esseraPeople.POST("/:id/:action", middleware.EsseraChangeRateLimit(), controller.EsseraChangePerson)
+		esseraPeople.DELETE("/:id", middleware.EsseraChangeRateLimit(), controller.EsseraChangePerson)
 		// Modified by Essera, 2026-11: an admin's view of the providers' status, kept by the Console.
 		// Modified by Essera, 2026-12: spend categories, kept by the Console.
 		esseraCategories := apiRouter.Group("/essera/categories", middleware.UserAuth(), middleware.DisableCache())
 		esseraCategories.GET("", controller.EsseraCategories)
 		esseraCategories.GET("/spend", controller.EsseraCategorySpend)
 		esseraCategories.GET("/keys", controller.EsseraCustomerKeys)
-		esseraCategories.PUT("/keys/:key_id", middleware.CriticalRateLimit(), controller.EsseraAssignKeyCategory)
-		esseraCategories.POST("", middleware.CriticalRateLimit(), controller.EsseraAddCategory)
-		esseraCategories.PATCH("/:id", middleware.CriticalRateLimit(), controller.EsseraChangeCategory)
-		esseraCategories.POST("/:id/:action", middleware.CriticalRateLimit(), controller.EsseraArchiveCategory)
+		esseraCategories.PUT("/keys/:key_id", middleware.EsseraChangeRateLimit(), controller.EsseraAssignKeyCategory)
+		esseraCategories.POST("", middleware.EsseraChangeRateLimit(), controller.EsseraAddCategory)
+		esseraCategories.PATCH("/:id", middleware.EsseraChangeRateLimit(), controller.EsseraChangeCategory)
+		esseraCategories.POST("/:id/:action", middleware.EsseraChangeRateLimit(), controller.EsseraArchiveCategory)
 
 		apiRouter.GET("/essera/status", middleware.UserAuth(), middleware.DisableCache(), controller.EsseraStatus)
 		// Modified by Essera, 2026-11: the customer API's OpenAPI document, for the signed-in API Docs page.
@@ -101,8 +101,9 @@ func SetApiRouter(router *gin.Engine) {
 
 		userRoute := apiRouter.Group("/user")
 		{
-			userRoute.POST("/auth/refresh", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.RefreshAuth)
-			userRoute.POST("/auth/logout", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.AuthLogout)
+			// Modified by Essera, 2026-12: page loads renew the session without using up sign-in attempts.
+			userRoute.POST("/auth/refresh", middleware.SessionCookieOriginGuard(), middleware.EsseraSessionRateLimit(), middleware.DisableCache(), controller.RefreshAuth)
+			userRoute.POST("/auth/logout", middleware.SessionCookieOriginGuard(), middleware.EsseraSessionRateLimit(), middleware.DisableCache(), controller.AuthLogout)
 			userRoute.POST("/register", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, middleware.TurnstileCheck(), controller.Register)
 			userRoute.GET("/login/encryption-key", middleware.DisableCache(), controller.GetPasswordEncryptionKey)
 			userRoute.POST("/login", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, middleware.TurnstileCheck(), controller.Login)
