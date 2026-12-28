@@ -618,3 +618,13 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 | --- | --- |
 | `controller/essera_catalog.go`, `essera_catalog_test.go` | The catalog |
 | `router/api-router.go`, `router/access_token_scope_test.go` | The anonymous `/api/essera/catalog` route |
+
+## Rate limits of their own for sessions and an admin's changes (2026-12)
+
+- **Sessions:** renewing a session, which every page load does, and signing out no longer count against the 20 attempts in 20 minutes new-api gives an address for signing in: they have 300 of their own per address, so reloading pages, or an office behind one address, cannot lock people out of signing in.
+- **An admin's changes** to people and spend categories count per person, 120 in 20 minutes, rather than per address among the sign-in attempts. `CRITICAL_RATE_LIMIT_ENABLE=false` turns both off too, and `CRITICAL_RATE_LIMIT_DURATION` sets their window.
+
+| File | Change |
+| --- | --- |
+| `middleware/essera_rate_limit.go`, `_test.go` (new) | The two limits |
+| `router/api-router.go`, `router/essera_rate_limit_test.go` (new) | `/api/user/auth/refresh`, `/api/user/auth/logout`, and the people and category changes take them |
