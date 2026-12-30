@@ -622,12 +622,16 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 ## Rate limits of their own for sessions and an admin's changes (2026-12)
 
 - **Sessions:** renewing a session, which every page load does, and signing out no longer count against the 20 attempts in 20 minutes new-api gives an address for signing in: they have 300 of their own per address, so reloading pages, or an office behind one address, cannot lock people out of signing in.
+- **Signing in** has 300 steps of its own per address in the same 20 minutes, two to a sign-in, no longer shared with anything else. Guessing is held back by `essera/identity`: 20 steps an email and 100 an address in 15 minutes, twice what they were.
+- **Showing one's API keys** counts among a person's own 120 changes.
+- **Defaults raised:** 1200 dashboard API requests an address in 3 minutes (`GLOBAL_API_RATE_LIMIT`, was 360), and 60 searches a person in a minute (`SEARCH_RATE_LIMIT`, was 10).
 - **An admin's changes** to people and spend categories count per person, 120 in 20 minutes, rather than per address among the sign-in attempts. `CRITICAL_RATE_LIMIT_ENABLE=false` turns both off too, and `CRITICAL_RATE_LIMIT_DURATION` sets their window.
 
 | File | Change |
 | --- | --- |
-| `middleware/essera_rate_limit.go`, `_test.go` (new) | The two limits |
-| `router/api-router.go`, `router/essera_rate_limit_test.go` (new) | `/api/user/auth/refresh`, `/api/user/auth/logout`, and the people and category changes take them |
+| `middleware/essera_rate_limit.go`, `_test.go` (new) | The three limits |
+| `common/init.go`, `essera/identity/signin.go` | The raised defaults; the attempts an email and an address have |
+| `router/api-router.go`, `router/essera_rate_limit_test.go` (new) | `/api/user/auth/refresh`, `/api/user/auth/logout`, and the people and category changes, signing in and showing keys take them |
 
 ## Azure as a provider (2026-12)
 

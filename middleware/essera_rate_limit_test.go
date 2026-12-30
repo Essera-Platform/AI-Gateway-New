@@ -29,7 +29,8 @@ func TestSessionsAndChangesLeaveTheSignInAttemptsAlone(t *testing.T) {
 		router.GET("/refresh", EsseraSessionRateLimit(), done)
 		router.GET("/change/1", person(1), EsseraChangeRateLimit(), done)
 		router.GET("/change/2", person(2), EsseraChangeRateLimit(), done)
-		router.GET("/sign-in", CriticalRateLimit(), done)
+		router.GET("/sign-in", EsseraSignInRateLimit(), done)
+		router.GET("/critical", CriticalRateLimit(), done)
 		ask := func(path string) int {
 			return performRateLimitRequest(router, path, "192.0.2.91:12345").Code
 		}
@@ -44,8 +45,10 @@ func TestSessionsAndChangesLeaveTheSignInAttemptsAlone(t *testing.T) {
 		assert.Equal(t, http.StatusTooManyRequests, ask("/change/1"))
 		assert.Equal(t, http.StatusNoContent, ask("/change/2"), "counted per person, not per address")
 
-		assert.Equal(t, http.StatusNoContent, ask("/sign-in"))
-		assert.Equal(t, http.StatusNoContent, ask("/sign-in"))
+		for range esseraSignInRateLimit {
+			require.Equal(t, http.StatusNoContent, ask("/sign-in"))
+		}
 		assert.Equal(t, http.StatusTooManyRequests, ask("/sign-in"), "signing in keeps its own limit")
+		assert.Equal(t, http.StatusNoContent, ask("/critical"), "none of it counts here")
 	}
 }
