@@ -122,8 +122,13 @@ func TestAnthropicInAUSRegionKeepsToUSInference(t *testing.T) {
 	assert.Equal(t, map[string]any{"inference_geo": "us"}, projected["essera/anthropic"].GetParamOverride())
 	assert.Empty(t, projected["essera/openai"].GetParamOverride(), "only Anthropic routes by inference_geo")
 
-	s.Providers.Providers[len(s.Providers.Providers)-1].Region = "eu-west-1"
+	s.Providers.Providers[len(s.Providers.Providers)-1].Endpoint = "https://acme.services.ai.azure.com/anthropic"
 	apply(t, 4, s)
+	assert.Empty(t, channels(t)["essera/anthropic"].GetParamOverride(), "Azure's deployment sets the geography")
+	s.Providers.Providers[len(s.Providers.Providers)-1].Endpoint = "https://api.anthropic.com/v1"
+
+	s.Providers.Providers[len(s.Providers.Providers)-1].Region = "eu-west-1"
+	apply(t, 5, s)
 	assert.Empty(t, channels(t)["essera/anthropic"].GetParamOverride(), "outside the US the override is cleared")
 }
 
@@ -325,4 +330,25 @@ func TestAdapterType(t *testing.T) {
 	}
 	_, ok := configsync.AdapterType("unknown")
 	assert.False(t, ok)
+}
+
+func TestAzuresAddressIsTakenInEveryFormItsPortalShows(t *testing.T) {
+	for _, endpoint := range []string{
+		"https://acme.openai.azure.com", "https://acme.openai.azure.com/",
+		"https://acme.openai.azure.com/openai/v1", "https://acme.openai.azure.com/openai/v1/", "https://acme.openai.azure.com/openai",
+	} {
+		assert.Equal(t, "https://acme.openai.azure.com", configsync.BaseURL(constant.ChannelTypeAzure, endpoint), endpoint)
+	}
+}
+
+func TestClaudeOnAzureIsCalledThroughAnthropicsAPI(t *testing.T) {
+	adapter, ok := configsync.AdapterType("azure-anthropic")
+	assert.True(t, ok)
+	assert.Equal(t, constant.ChannelTypeAnthropic, adapter)
+	assert.Equal(t, "https://acme.services.ai.azure.com/anthropic",
+		configsync.BaseURL(adapter, "https://acme.services.ai.azure.com/anthropic/v1"))
+
+	assert.True(t, configsync.OnAzure("https://acme.services.ai.azure.com/anthropic"))
+	assert.False(t, configsync.OnAzure("https://api.anthropic.com"))
+	assert.False(t, configsync.OnAzure("https://azure.com.example.com"))
 }

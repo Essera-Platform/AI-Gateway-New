@@ -21,6 +21,10 @@ func ClaudeStopReasonToOpenAIFinishReason(stopReason string) string {
 		// resumable server-side loop as an incomplete response instead of a
 		// successful stop; the hosted output items preserve continuation state.
 		return "length"
+	case "schema_enforcement_failed":
+		// Modified by Essera, 2026-12: output cut off before it matched the
+		// schema, from Opus 5.6 and Sonnet 5.6 on; incomplete, not a stop.
+		return "length"
 	case "refusal":
 		return types.FinishReasonContentFilter
 	default:
