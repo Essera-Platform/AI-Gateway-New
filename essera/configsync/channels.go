@@ -2,6 +2,7 @@ package configsync
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -38,19 +39,27 @@ type ProviderState struct {
 }
 
 var defaultAdapterTypes = map[string]int{
-	"openai":     constant.ChannelTypeOpenAI,
-	"azure":      constant.ChannelTypeAzure,
-	"anthropic":  constant.ChannelTypeAnthropic,
-	"gemini":     constant.ChannelTypeGemini,
-	"google":     constant.ChannelTypeGemini,
-	"vertex":     constant.ChannelTypeVertexAi,
-	"bedrock":    constant.ChannelTypeAws,
-	"aws":        constant.ChannelTypeAws,
-	"mistral":    constant.ChannelTypeMistral,
-	"deepseek":   constant.ChannelTypeDeepSeek,
-	"xai":        constant.ChannelTypeXai,
-	"cohere":     constant.ChannelTypeCohere,
-	"openrouter": constant.ChannelTypeOpenRouter,
+	"openai": constant.ChannelTypeOpenAI,
+	"azure":  constant.ChannelTypeAzure,
+	// Claude on Azure speaks Anthropic's API at its own address, https://<resource>.services.ai.azure.com/anthropic.
+	"azure-anthropic": constant.ChannelTypeAnthropic,
+	"anthropic":       constant.ChannelTypeAnthropic,
+	"gemini":          constant.ChannelTypeGemini,
+	"google":          constant.ChannelTypeGemini,
+	"vertex":          constant.ChannelTypeVertexAi,
+	"bedrock":         constant.ChannelTypeAws,
+	"aws":             constant.ChannelTypeAws,
+	"mistral":         constant.ChannelTypeMistral,
+	"deepseek":        constant.ChannelTypeDeepSeek,
+	"xai":             constant.ChannelTypeXai,
+	"cohere":          constant.ChannelTypeCohere,
+	"openrouter":      constant.ChannelTypeOpenRouter,
+}
+
+// OnAzure reports whether an address is an Azure resource's.
+func OnAzure(address string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(address))
+	return err == nil && strings.HasSuffix(strings.ToLower(parsed.Hostname()), ".azure.com")
 }
 
 // AdapterType maps a Console provider key to the new-api adapter that calls it: an explicit
@@ -249,9 +258,9 @@ func saveChannel(channel *model.Channel, provider *snapshot.Provider, adapter in
 	}
 	// Anthropic runs a request in any geography unless it names inference_geo "us". A provider
 	// the Console places in a US region keeps to US infrastructure, as Bedrock in us-east-1 does;
-	// an empty override clears one an earlier region set.
+	// an empty override clears one an earlier region set. On Azure the deployment sets the geography.
 	channel.ParamOverride = common.GetPointer("")
-	if adapter == constant.ChannelTypeAnthropic && strings.HasPrefix(strings.ToLower(provider.Region), "us") {
+	if adapter == constant.ChannelTypeAnthropic && !OnAzure(provider.Endpoint) && strings.HasPrefix(strings.ToLower(provider.Region), "us") {
 		channel.ParamOverride = common.GetPointer(`{"inference_geo":"us"}`)
 	}
 	if channel.Id == 0 {
