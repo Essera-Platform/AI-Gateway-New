@@ -1,4 +1,5 @@
-// Essera's test of the real routes: reloading pages never uses up the attempts to sign in.
+// Essera's test of the real routes: neither reloading pages nor showing API keys uses up the
+// attempts to sign in.
 package router
 
 import (
@@ -26,10 +27,12 @@ func TestReloadingPagesNeverLocksSignInOut(t *testing.T) {
 			guest.call(http.MethodPost, "/api/user/auth/refresh", "").Code)
 		require.NotEqual(t, http.StatusTooManyRequests,
 			person.call(http.MethodPost, "/api/essera/categories", `{}`).Code)
+		require.NotEqual(t, http.StatusTooManyRequests,
+			person.call(http.MethodPost, "/api/token/1/key", "").Code)
 	}
 	signIn := func() int { return guest.call(http.MethodPost, "/api/essera/sign-in", `{}`).Code }
-	for range 3 {
-		assert.NotEqual(t, http.StatusTooManyRequests, signIn())
+	for range 300 {
+		require.NotEqual(t, http.StatusTooManyRequests, signIn())
 	}
 	assert.Equal(t, http.StatusTooManyRequests, signIn(), "signing in itself stays limited")
 }

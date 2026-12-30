@@ -25,8 +25,8 @@ const (
 
 	// At most this many sign-in steps per email and per IP address in a ThrottleWindow, across
 	// every node; the IP allows for an office behind one address.
-	MaxAttemptsPerEmail = 10
-	MaxAttemptsPerIP    = 50
+	MaxAttemptsPerEmail = 20
+	MaxAttemptsPerIP    = 100
 	ThrottleWindow      = 15 * time.Minute
 
 	NextCode        = "code"

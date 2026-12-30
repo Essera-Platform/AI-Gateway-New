@@ -60,8 +60,8 @@ func SetApiRouter(router *gin.Engine) {
 		// Standard OAuth providers (GitHub, Discord, OIDC, LinuxDO, Telegram) - unified route
 		apiRouter.GET("/oauth/:provider", middleware.CriticalRateLimit(), middleware.DisableCache(), middleware.TryUserAuth(), controller.HandleOAuth)
 		// Modified by Essera, 2026-11: the Console's people sign in through the customer pool.
-		apiRouter.POST("/essera/sign-in", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.EsseraSignIn)
-		apiRouter.POST("/essera/sign-in/continue", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.EsseraSignInContinue)
+		apiRouter.POST("/essera/sign-in", middleware.SessionCookieOriginGuard(), middleware.EsseraSignInRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.EsseraSignIn)
+		apiRouter.POST("/essera/sign-in/continue", middleware.SessionCookieOriginGuard(), middleware.EsseraSignInRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.EsseraSignInContinue)
 		apiRouter.GET("/ratio_config", middleware.CriticalRateLimit(), controller.GetRatioConfig)
 		// Modified by Essera, 2026-11: an admin's people, kept by the Console.
 		esseraPeople := apiRouter.Group("/essera/people", middleware.UserAuth(), middleware.DisableCache())
@@ -325,12 +325,12 @@ func SetApiRouter(router *gin.Engine) {
 			tokenRoute.GET("/search", middleware.SearchRateLimit(), controller.SearchTokens)
 			tokenRoute.GET("/auto-groups", controller.GetTokenAutoGroups)
 			tokenRoute.GET("/:id", controller.GetToken)
-			tokenRoute.POST("/:id/key", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.GetTokenKey)
+			tokenRoute.POST("/:id/key", middleware.EsseraChangeRateLimit(), middleware.DisableCache(), controller.GetTokenKey)
 			tokenRoute.POST("/", controller.AddToken)
 			tokenRoute.PUT("/", controller.UpdateToken)
 			tokenRoute.DELETE("/:id", controller.DeleteToken)
 			tokenRoute.POST("/batch", controller.DeleteTokenBatch)
-			tokenRoute.POST("/batch/keys", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.GetTokenKeysBatch)
+			tokenRoute.POST("/batch/keys", middleware.EsseraChangeRateLimit(), middleware.DisableCache(), controller.GetTokenKeysBatch)
 		}
 
 		usageRoute := apiRouter.Group("/usage")
