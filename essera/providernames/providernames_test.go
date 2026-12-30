@@ -58,3 +58,9 @@ func TestAProvidersModelIdIsItsPublicNameAndAnAWSResourceNameIsNot(t *testing.T)
 		assert.Equal(t, want, Text(given), given)
 	}
 }
+
+func TestAzureIsNamedNeitherByNameNorByItsLinks(t *testing.T) {
+	shown := Text(`Azure OpenAI Service: quota exceeded at https://essera-foundry.openai.azure.com/openai/deployments/gpt-5.4, see https://aka.ms/oai/quotaincrease or Microsoft Azure support.`)
+	assert.Equal(t, "the model provider: quota exceeded at the model provider, see the model provider or the model provider support.", shown)
+	assert.NotContains(t, Text("reached essera-foundry.services.ai.azure.com"), "azure")
+}

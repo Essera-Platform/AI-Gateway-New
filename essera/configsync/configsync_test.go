@@ -326,3 +326,12 @@ func TestAdapterType(t *testing.T) {
 	_, ok := configsync.AdapterType("unknown")
 	assert.False(t, ok)
 }
+
+func TestAzuresAddressIsTakenInEveryFormItsPortalShows(t *testing.T) {
+	for _, endpoint := range []string{
+		"https://acme.openai.azure.com", "https://acme.openai.azure.com/",
+		"https://acme.openai.azure.com/openai/v1", "https://acme.openai.azure.com/openai/v1/", "https://acme.openai.azure.com/openai",
+	} {
+		assert.Equal(t, "https://acme.openai.azure.com", configsync.BaseURL(constant.ChannelTypeAzure, endpoint), endpoint)
+	}
+}

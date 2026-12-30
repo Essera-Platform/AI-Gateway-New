@@ -15,13 +15,16 @@ import (
 const neutral = "the model provider"
 
 var (
-	names = regexp.MustCompile(`\b(?:Amazon Bedrock|AWS Bedrock|Bedrock|AWS|OpenAI|Anthropic)\b`)
-	arns  = regexp.MustCompile(`arn:aws[a-z-]*:[^\s"',]+`)
+	names = regexp.MustCompile(`\b(?:Amazon Bedrock|AWS Bedrock|Bedrock|AWS|(?:Microsoft )?Azure(?: OpenAI| AI Foundry| AI)?(?: Service)?|OpenAI|Anthropic)\b`)
+	// Azure's errors link to its resources and help pages.
+	azureLinks = regexp.MustCompile(`(?i)(?:https?://|wss://)?(?:[a-z0-9-]+\.)+(?:azure\.com|microsoft\.com)[^\s"',]*|https?://aka\.ms/[^\s"',]*`)
+	arns       = regexp.MustCompile(`arn:aws[a-z-]*:[^\s"',]+`)
 )
 
-// Text is s with every provider name, provider model id and AWS resource name replaced.
+// Text is s with every provider name, provider model id, AWS resource name and Azure link replaced.
 func Text(s string) string {
 	s = arns.ReplaceAllString(s, "the model")
+	s = azureLinks.ReplaceAllString(s, neutral)
 	if view := snapshot.Current(); view != nil {
 		s = view.PublicNames().Replace(s)
 	}

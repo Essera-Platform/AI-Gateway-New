@@ -72,13 +72,18 @@ func AdapterType(providerKey string) (int, bool) {
 	return adapter, ok
 }
 
-// baseURL is the address new-api appends its API paths to: the Console stores the versioned
+// BaseURL is the address new-api appends its API paths to: the Console stores the versioned
 // endpoint ("https://api.openai.com/v1"); AWS adapters take the region instead.
-func baseURL(adapter int, endpoint string) string {
+func BaseURL(adapter int, endpoint string) string {
 	if adapter == constant.ChannelTypeAws || adapter == constant.ChannelTypeVertexAi {
 		return ""
 	}
 	trimmed := strings.TrimRight(strings.TrimSpace(endpoint), "/")
+	if adapter == constant.ChannelTypeAzure {
+		// The Azure adapter adds /openai/... itself; the portal shows the address with it.
+		trimmed = strings.TrimSuffix(strings.TrimSuffix(trimmed, "/v1"), "/openai")
+		return strings.TrimRight(trimmed, "/")
+	}
 	for _, version := range []string{"/v1beta", "/v1"} {
 		if cut, ok := strings.CutSuffix(trimmed, version); ok {
 			return cut
@@ -212,7 +217,7 @@ func endpointOverrides() map[string]string {
 
 func saveChannel(channel *model.Channel, provider *snapshot.Provider, adapter int, key string, models []string, status int, priority int64) error {
 	tag := TagPrefix + provider.Key
-	base := baseURL(adapter, provider.Endpoint)
+	base := BaseURL(adapter, provider.Endpoint)
 	if override, ok := endpointOverrides()[provider.Key]; ok {
 		base = override
 	}
