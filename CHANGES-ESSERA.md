@@ -634,6 +634,7 @@ The Console's usage reads carry `units`, every unit it measured by the name its 
 The Console adds Azure as two providers on the same resource and key: `azure` (`https://<resource>.openai.azure.com`, new-api's Azure adapter) and `azure-anthropic` (`https://<resource>.services.ai.azure.com/anthropic`, Claude through Anthropic's own API).
 
 - **Models:** Azure's `/openai/v1/models` names everything it sells, not what is deployed, and an API key cannot list deployments. The model sync asks for each name with a request that has no input: `DeploymentNotFound` means it is not deployed, a rejected request means it is. Nothing is generated or billed. Any other answer fails the sync, so nothing is marked unavailable by mistake. A deployment must be named as its model.
+- **Opus 5.6 and Sonnet 5.6:** treated as the 5.5 models are (thinking always on, no sampling, `tool_choice` only `auto` and `none`), at medium effort by default; Opus 5.6 was taken for Opus 5. Their stop reason `schema_enforcement_failed` reads as `length` in OpenAI-format answers.
 - **Names:** Azure's name, addresses and help links are removed from the errors people see.
 
 | File | Change |
@@ -642,3 +643,4 @@ The Console adds Azure as two providers on the same resource and key: `azure` (`
 | `controller/channel_upstream_update.go` | Uses it for a channel on Azure |
 | `essera/configsync/channels.go`, `configsync_test.go` | Azure's address in every form its portal shows; `azure-anthropic`; no `inference_geo` on Azure |
 | `essera/providernames/providernames.go`, `_test.go` | Azure's names and links |
+| `relaykit/relayconvert/reasoning/claude.go`, `essera_bedrock_test.go`, `relaykit/reasonmap/reasonmap.go`, `essera/modelparams/modelparams.go`, `_test.go` | Opus 5.6 and Sonnet 5.6 |

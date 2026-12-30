@@ -11,6 +11,7 @@ func TestRenderClaudeBedrockIDs(t *testing.T) {
 		"global.anthropic.claude-fable-5", "global.anthropic.claude-fable-5-1", "global.anthropic.claude-fable-5-2",
 		"eu.anthropic.claude-haiku-5-5", "anthropic.claude-opus-4-7", "eu.anthropic.claude-opus-4-8",
 		"eu.anthropic.claude-opus-5", "anthropic.claude-opus-5-5", "eu.anthropic.claude-sonnet-5", "anthropic.claude-sonnet-5-5",
+		"us.anthropic.claude-opus-5-6", "claude-opus-5-6", "claude-sonnet-5-6",
 		"eu.anthropic.claude-opus-4-6-v1", "anthropic.claude-sonnet-4-6",
 	}
 	maxTokens := uint(4096)
@@ -44,4 +45,17 @@ func TestAnthropicClaudeName(t *testing.T) {
 	require.Equal(t, "claude-opus-4-8", anthropicClaudeName("claude-opus-4-8"))
 	require.Equal(t, "amazon.nova-pro-v1:0", anthropicClaudeName("amazon.nova-pro-v1:0"))
 	require.True(t, IsKnownClaudeModel("eu.anthropic.claude-sonnet-4-6"))
+}
+
+// Opus 5.6 and Sonnet 5.6 refuse every setting that turns thinking off and run at medium effort.
+func TestClaude56KeepsThinking(t *testing.T) {
+	maxTokens := uint(4096)
+	for _, model := range []string{"claude-opus-5-6", "claude-sonnet-5-6"} {
+		rendered, err := RenderClaude(model, Intent{Mode: ModeDisabled}, &maxTokens, 0)
+		require.NoError(t, err, model)
+		if rendered.Thinking != nil {
+			require.Equal(t, "adaptive", rendered.Thinking.Type, model)
+		}
+		require.Equal(t, EffortMedium, claudeCapabilitiesFor(model).defaultEffort, model)
+	}
 }
