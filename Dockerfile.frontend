@@ -10,7 +10,7 @@ COPY web/ ./
 ARG APP_VERSION=dev
 RUN VITE_REACT_APP_VERSION="${APP_VERSION}" bun run build
 
-FROM nginx/nginx-unprivileged:1.31.10-alpine AS runtime
+FROM nginx/nginx-unprivileged:1.31.11-alpine AS runtime
 
 LABEL org.opencontainers.image.title="new-api frontend" \
       org.opencontainers.image.authors="QuantumNous" \
